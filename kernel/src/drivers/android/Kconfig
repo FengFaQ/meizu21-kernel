@@ -1,0 +1,182 @@
+# SPDX-License-Identifier: GPL-2.0
+menu "Android"
+
+config ANDROID_BINDER_IPC
+	bool "Android Binder IPC Driver"
+	depends on MMU
+	default n
+	help
+	  Binder is used in Android for both communication between processes,
+	  and remote method invocation.
+
+	  This means one Android process can call a method/routine in another
+	  Android process, using Binder to identify, invoke and pass arguments
+	  between said processes.
+
+config ANDROID_BINDERFS
+	bool "Android Binderfs filesystem"
+	depends on ANDROID_BINDER_IPC
+	default n
+	help
+	  Binderfs is a pseudo-filesystem for the Android Binder IPC driver
+	  which can be mounted per-ipc namespace allowing to run multiple
+	  instances of Android.
+	  Each binderfs mount initially only contains a binder-control device.
+	  It can be used to dynamically allocate new binder IPC devices via
+	  ioctls.
+
+config ANDROID_BINDER_DEVICES
+	string "Android Binder devices"
+	depends on ANDROID_BINDER_IPC
+	default "binder,hwbinder,vndbinder"
+	help
+	  Default value for the binder.devices parameter.
+
+	  The binder.devices parameter is a comma-separated list of strings
+	  that specifies the names of the binder device nodes that will be
+	  created. Each binder device has its own context manager, and is
+	  therefore logically separated from the other devices.
+
+config ANDROID_BINDER_IPC_SELFTEST
+	bool "Android Binder IPC Driver Selftest"
+	depends on ANDROID_BINDER_IPC
+	help
+	  This feature allows binder selftest to run.
+
+	  Binder selftest checks the allocation and free of binder buffers
+	  exhaustively with combinations of various buffer sizes and
+	  alignments.
+
+config ANDROID_DEBUG_SYMBOLS
+	bool "Android Debug Symbols"
+	help
+	  Enables export of debug symbols that are useful for offline debugging
+	  of a kernel. These symbols would be used in vendor modules to find
+	  addresses of the core kernel symbols for vendor extensions.
+
+	  This driver is statically compiled into kernel and maintains all the
+	  required symbol addresses for vendor modules and provides necessary
+	  interface vendor modules.
+
+config ANDROID_VENDOR_HOOKS
+	bool "Android Vendor Hooks"
+	depends on TRACEPOINTS
+	help
+	  Enable vendor hooks implemented as tracepoints
+
+	  Allow vendor modules to attach to tracepoint "hooks" defined via
+	  DECLARE_HOOK or DECLARE_RESTRICTED_HOOK.
+
+config ANDROID_DEBUG_KINFO
+	bool "Android Debug Kernel Information Support"
+	depends on KALLSYMS
+	help
+	  This supports kernel information backup for bootloader usage.
+	  Specifics:
+	   - The kallsyms symbols for unwind_backtrace
+	   - Page directory pointer
+	   - UTS_RELEASE
+	   - BUILD_INFO(ro.build.fingerprint)
+
+config ANDROID_KABI_RESERVE
+	bool "Android KABI reserve padding"
+	default y
+	help
+	  This option enables the padding that the Android GKI kernel adds
+	  to many different kernel structures to support an in-kernel stable ABI
+	  over the lifespan of support for the kernel.
+
+	  Only disable this option if you have a system that needs the Android
+	  kernel drivers, but is NOT an Android GKI kernel image. If disabled
+	  it has the possibility to make the kernel static and runtime image
+	  slightly smaller but will NOT be supported by the Google Android
+	  kernel team.
+
+	  If even slightly unsure, say Y.
+
+config ANDROID_VENDOR_OEM_DATA
+	bool "Android vendor and OEM data padding"
+	default y
+	help
+	  This option enables the padding that the Android GKI kernel adds
+	  to many different kernel structures to support an in-kernel stable ABI
+	  over the lifespan of support for the kernel as well as OEM additional
+	  fields that are needed by some of the Android kernel tracepoints. The
+	  macros enabled by this option are used to enable padding in vendor modules
+	  used for the above specified purposes.
+
+	  Only disable this option if you have a system that needs the Android
+	  kernel drivers, but is NOT an Android GKI kernel image and you do NOT
+	  use the Android kernel tracepoints. If disabled it has the possibility
+	  to make the kernel static and runtime image slightly smaller but will
+	  NOT be supported by the Google Android kernel team.
+
+	  If even slightly unsure, say Y.
+
+config MZ_PRINTK_THREAD_INFO
+	bool "Meizu: print thread info on printk"
+	default y
+	help
+	  Prefix selected kernel messages with the printing thread's
+	  identification (SysRq-style TID / comm / CPU). Present in the
+	  M2461 stock kernel.
+
+config MZ_ENABLE_SUSPEND_LOG
+	bool "Meizu: verbose suspend/resume logging"
+	default y
+	help
+	  Emit the PM suspend/resume progress banner from the stock kernel.
+
+config MZ_UNKNOW_WAKEUP_SOURCE
+	bool "Meizu: substitute a placeholder name for unnamed wakeup sources"
+	default y
+	help
+	  wakeup_source_create() rejects a NULL name with a warning and leaves
+	  the source unnamed, which makes /sys/kernel/debug/wakeup_sources
+	  unreadable for that entry. The stock kernel logs the occurrence and
+	  substitutes the literal "unknow" so the source stays addressable.
+	  Evidence: ROM string "3PM: [wakeup] ws name is blank space, use
+	  'unknow' to replace it temp" at 0xffffffc00945b711 plus the
+	  replacement literal "unknow" at 0xffffffc0093cc132, both reached from
+	  wakeup_source_create (0xffffffc0088b2d6c, 188 B vs 148 B baseline).
+
+config MZ_CONSOLE_OUTPUT_DYNAMIC
+	bool "Meizu: dynamic console output control"
+	default y
+	help
+	  Allow the console loglevel/rate to be adjusted at runtime from the
+	  vendor control path instead of only via /proc/sys/kernel/printk.
+
+config MZ_MM_PROTECT
+	bool "Meizu: memory reclamation protection"
+	default y
+	help
+	  Enable the mm_protect policy hooks used by the mz_mm_protect module.
+	  This option gates kernel-side support only; the policy itself lives
+	  in the module.
+
+config MZ_BUG_ON_WORKQUEUE_BUG
+	bool "Meizu: turn workqueue BUG_ON into a warning"
+	default n
+	help
+	  Downgrade the workqueue consistency BUG_ONs to non-fatal reports.
+
+config MZ_BUG_ON_SMP_PROCESSOR_ID_BUG
+	bool "Meizu: turn smp_processor_id() BUG into a warning"
+	default n
+	help
+	  Downgrade the smp_processor_id() misuse BUG to a non-fatal report.
+
+config MZ_BUG_ON_MUTEXES_BUG
+	bool "Meizu: turn mutex debug BUG_ONs into warnings"
+	default n
+	help
+	  Downgrade the mutex consistency BUG_ONs to non-fatal reports.
+
+config MZ_BUG_ON_IRQ_BUG
+	bool "Meizu: turn IRQ state BUG_ONs into warnings"
+	default n
+	help
+	  Downgrade the IRQ state BUG_ONs to non-fatal reports.
+
+endmenu

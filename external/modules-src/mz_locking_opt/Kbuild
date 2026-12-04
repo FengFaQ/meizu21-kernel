@@ -1,0 +1,2 @@
+obj-m := mz_locking_opt.o
+mz_locking_opt-y := mz_locking_opt_main.o mz_locking_opt_stat.o mz_locking_opt_futex.o

@@ -1,0 +1,287 @@
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -159,6 +159,8 @@
+ static void ufs_qcom_parse_wb(struct ufs_qcom_host *host);
+ static int ufs_qcom_set_dme_vs_core_clk_ctrl_max_freq_mode(struct ufs_hba *hba);
+ static int ufs_qcom_init_sysfs(struct ufs_hba *hba);
++static int ufs_health_init_sysfs(struct ufs_hba *hba);
++static void ufs_health_exit(struct ufs_hba *hba);
+ static int ufs_qcom_update_qos_constraints(struct qos_cpu_group *qcg,
+ 					   enum constraint type);
+ static int ufs_qcom_unvote_qos_all(struct ufs_hba *hba);
+@@ -3803,6 +3805,7 @@
+ 				__func__, err);
+ 
+ 	ufs_qcom_init_sysfs(hba);
++	ufs_health_init_sysfs(hba);
+ 
+ 	ut->tcd = devm_thermal_of_cooling_device_register(dev,
+ 							  dev->of_node,
+@@ -5468,6 +5471,259 @@
+ 	.attrs = ufs_qcom_sysfs_attrs,
+ };
+ 
++
++/* ------------------------------------------------------------------------- */
++/* UFS health reporting                                                      */
++/*                                                                           */
++/* The Flyme 12.6.0 ufs_qcom.ko exposes a device attribute named "health"    */
++/* that userspace (the storage HAL) reads to obtain the UFS device lifetime  */
++/* and vendor NAND health counters.  The upstream GKI ufs-qcom.c has no such */
++/* interface.  The implementation below restores it without registering any  */
++/* new global symbol, so the GKI export list and CRCs are untouched.         */
++/* ------------------------------------------------------------------------- */
++
++#define UFS_HEALTH_NAND_BUF_LEN	512
++#define UFS_HEALTH_RETRIES	3
++#define UFS_HEALTH_NAND_DUMP_LEN	128
++#define UFS_HEALTH_TIMEOUT_MS	7500
++
++/*
++ * KIOXIA: INQUIRY with EVPD page 0x69, vendor page 0xc0.
++ * CDB laid out as observed in the stock module:
++ *   [0]=0x12 [1]=0x69 [2]=0xc0 [3]=len>>8 [4]=len
++ */
++static int __ufs_read_kioxia_nand_info(struct scsi_device *sdev, u8 *buf,
++				       int len)
++{
++	unsigned char cdb[16] = { 0x12, 0x69, 0xc0, len >> 8, len };
++	int ret;
++
++	ret = scsi_execute_cmd(sdev, cdb, REQ_OP_DRV_IN, buf, len,
++			       UFS_HEALTH_TIMEOUT_MS, UFS_HEALTH_RETRIES, NULL);
++	if (ret) {
++		pr_err("ufs: get ss_nandinfo error 0x%x\n", ret);
++		return -EIO;
++	}
++	if (buf[1] != 0xc0)
++		pr_err("ufs: hr_inruiry data error\n");
++
++	return 0;
++}
++
++/*
++ * SAMSUNG: vendor mode enter -> set password -> read health buffer ->
++ * vendor mode exit, using the 0x72/0xc0 vendor command encoding.
++ */
++static int __ufs_read_samsung_nand_info(struct scsi_device *sdev, u8 *buf,
++					int len)
++{
++	static const u8 enter_cdb[16] = {
++		0x72, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++		0x5c, 0x38, 0x23, 0xae, 0x67, 0x68, 0x00, 0x00
++	};
++	static const u8 exit_cdb[16] = {
++		0x72, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++		0x5c, 0x38, 0x23, 0xae, 0x67, 0x68, 0x00, 0x00
++	};
++	unsigned char cdb[16];
++	int ret;
++
++	memcpy(cdb, enter_cdb, sizeof(cdb));
++	ret = scsi_execute_cmd(sdev, cdb, REQ_OP_DRV_IN, NULL, 0,
++			       UFS_HEALTH_TIMEOUT_MS, UFS_HEALTH_RETRIES, NULL);
++	if (ret) {
++		pr_err("ufs: scsi_ss_enter_vendor_mode error 0x%x\n", ret);
++		return -EIO;
++	}
++
++	memset(cdb, 0, sizeof(cdb));
++	cdb[0] = 0xc0;
++	cdb[1] = 0x40;
++	cdb[4] = 0x01;
++	cdb[5] = 0x0a;
++	cdb[15] = len;
++	ret = scsi_execute_cmd(sdev, cdb, REQ_OP_DRV_IN, buf, len,
++			       UFS_HEALTH_TIMEOUT_MS, UFS_HEALTH_RETRIES, NULL);
++	if (ret) {
++		pr_err("ufs: scsi_ss_set_pwd error 0x%x\n", ret);
++		goto exit_vendor;
++	}
++
++	memset(cdb, 0, sizeof(cdb));
++	cdb[0] = 0xc0;
++	cdb[1] = 0x03;
++	cdb[2] = 0x67;
++	cdb[3] = 0x68;
++	ret = scsi_execute_cmd(sdev, cdb, REQ_OP_DRV_IN, buf, len,
++			       UFS_HEALTH_TIMEOUT_MS, UFS_HEALTH_RETRIES, NULL);
++	if (ret) {
++		pr_err("ufs: ger health info fail fail 0x%x\n", ret);
++		goto exit_vendor;
++	}
++
++exit_vendor:
++	memcpy(cdb, exit_cdb, sizeof(cdb));
++	scsi_execute_cmd(sdev, cdb, REQ_OP_DRV_IN, NULL, 0,
++			 UFS_HEALTH_TIMEOUT_MS, UFS_HEALTH_RETRIES, NULL);
++	return ret ? -EIO : 0;
++}
++
++/* PHISON: two vendor read commands (health + buffer). */
++static int __ufs_read_phison_nand_info(struct scsi_device *sdev, u8 *buf,
++				       int len)
++{
++	unsigned char cdb[16] = { 0xc0, 0x01, 0x00, 0x00, 0x00, 0x00,
++				  0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++				  0x00, 0x00, 0x00, 0x00 };
++	int ret;
++
++	cdb[15] = len;
++	ret = scsi_execute_cmd(sdev, cdb, REQ_OP_DRV_IN, buf, len,
++			       UFS_HEALTH_TIMEOUT_MS, UFS_HEALTH_RETRIES, NULL);
++	if (ret) {
++		pr_err("ufs: scsi_ps_get_health_report error 0x%x\n", ret);
++		return -EIO;
++	}
++
++	memset(cdb, 0, sizeof(cdb));
++	cdb[0] = 0xc0;
++	cdb[1] = 0x02;
++	cdb[15] = len;
++	ret = scsi_execute_cmd(sdev, cdb, REQ_OP_DRV_IN, buf, len,
++			       UFS_HEALTH_TIMEOUT_MS, UFS_HEALTH_RETRIES, NULL);
++	if (ret) {
++		pr_err("ufs: scsi_ps_write_buffer_vu_cmd error 0x%x\n", ret);
++		return -EIO;
++	}
++
++	return 0;
++}
++
++static const struct {
++	const char *vendor;
++	int (*read)(struct scsi_device *, u8 *, int);
++} ufs_health_vendors[] = {
++	{ "KIOXIA",  __ufs_read_kioxia_nand_info },
++	{ "SAMSUNG", __ufs_read_samsung_nand_info },
++	{ "PHISON",  __ufs_read_phison_nand_info },
++};
++
++static int ufs_read_nand_info(struct scsi_device *sdev,
++			      int (*read)(struct scsi_device *, u8 *, int),
++			      u8 *buf, int len)
++{
++	unsigned long flags;
++	int ret;
++
++	/*
++	 * Take a reference under the host lock (as the stock module does),
++	 * then drop the lock before issuing the vendor command: the command
++	 * path itself acquires the host lock.
++	 */
++	spin_lock_irqsave(sdev->host->host_lock, flags);
++	ret = scsi_device_get(sdev);
++	spin_unlock_irqrestore(sdev->host->host_lock, flags);
++	if (ret)
++		return ret;
++
++	ret = read(sdev, buf, len);
++	scsi_device_put(sdev);
++
++	return ret;
++}
++
++static ssize_t health_show(struct device *dev, struct device_attribute *attr,
++			   char *buf)
++{
++	struct ufs_hba *hba = dev_get_drvdata(dev);
++	struct scsi_device *sdev = NULL;
++	struct scsi_device *tmp;
++	u8 eol = 0, life_a = 0, life_b = 0;
++	u8 *nand = NULL;
++	ssize_t n = 0;
++	int ret;
++
++	shost_for_each_device(tmp, hba->host) {
++		if (!strcmp(dev_name(&tmp->sdev_gendev), "0:0:0:0")) {
++			sdev = tmp;
++			break;
++		}
++	}
++	if (!sdev)
++		return scnprintf(buf, PAGE_SIZE, "no UFS device\n");
++
++	n += scnprintf(buf + n, PAGE_SIZE - n, "vendor: %.8s\n", sdev->vendor);
++
++	ret = ufshcd_read_desc_param(hba, QUERY_DESC_IDN_HEALTH, 0,
++				     HEALTH_DESC_PARAM_EOL_INFO, &eol, 1);
++	if (!ret)
++		n += scnprintf(buf + n, PAGE_SIZE - n,
++			       "pre_eol_info: %u\n", eol);
++	ret = ufshcd_read_desc_param(hba, QUERY_DESC_IDN_HEALTH, 0,
++				     HEALTH_DESC_PARAM_LIFE_TIME_EST_A,
++				     &life_a, 1);
++	if (!ret)
++		n += scnprintf(buf + n, PAGE_SIZE - n,
++			       "lifetime_a: %u\n", life_a);
++	ret = ufshcd_read_desc_param(hba, QUERY_DESC_IDN_HEALTH, 0,
++				     HEALTH_DESC_PARAM_LIFE_TIME_EST_B,
++				     &life_b, 1);
++	if (!ret)
++		n += scnprintf(buf + n, PAGE_SIZE - n,
++			       "lifetime_b: %u\n", life_b);
++
++	nand = kzalloc(UFS_HEALTH_NAND_BUF_LEN, GFP_KERNEL);
++	if (!nand)
++		return n;
++
++	for (ret = 0; ret < ARRAY_SIZE(ufs_health_vendors); ret++) {
++		if (strncmp(sdev->vendor, ufs_health_vendors[ret].vendor,
++			    strlen(ufs_health_vendors[ret].vendor)))
++			continue;
++		if (!ufs_read_nand_info(sdev, ufs_health_vendors[ret].read,
++					nand, UFS_HEALTH_NAND_BUF_LEN))
++			n += scnprintf(buf + n, PAGE_SIZE - n,
++				       "nand_info: %*phN\n",
++				       UFS_HEALTH_NAND_DUMP_LEN, nand);
++		break;
++	}
++	if (ret == ARRAY_SIZE(ufs_health_vendors))
++		n += scnprintf(buf + n, PAGE_SIZE - n,
++			       "nand_info: not supported for %s\n",
++			       sdev->vendor);
++	kfree(nand);
++
++	return n;
++}
++
++static DEVICE_ATTR_RO(health);
++
++static struct attribute *ufs_health_attrs[] = {
++	&dev_attr_health.attr,
++	NULL
++};
++
++static const struct attribute_group ufs_health_group = {
++	.attrs = ufs_health_attrs,
++};
++
++static int ufs_health_init_sysfs(struct ufs_hba *hba)
++{
++	int ret;
++
++	ret = sysfs_create_groups(&hba->dev->kobj, &ufs_health_group);
++	if (ret)
++		dev_err(hba->dev,
++			"%s: Failed to create health sysfs group (err = %d)\n",
++			__func__, ret);
++	return ret;
++}
++
++static void ufs_health_exit(struct ufs_hba *hba)
++{
++	sysfs_remove_groups(&hba->dev->kobj, &ufs_health_group);
++}
++
+ static int ufs_qcom_init_sysfs(struct ufs_hba *hba)
+ {
+ 	int ret;
+@@ -5832,6 +6088,7 @@
+ 		atomic_notifier_chain_unregister(&panic_notifier_list,
+ 				&host->ufs_qcom_panic_nb);
+ 
++	ufs_health_exit(hba);
+ 	ufshcd_remove(hba);
+ 	platform_msi_domain_free_irqs(hba->dev);
+ 	return 0;

@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+obj-m += meizu_info_compat.o
+obj-m += meizu_thermal_compat.o

@@ -1,0 +1,27 @@
+#
+# rmnet_perf_tether -- TCP window/WS-scale tethering boost (datarmnet-ext/perf_tether)
+#
+# Rebuilt for M2461 (SM8650, 6.1.25).  The C source kept here is the vendor's
+# *obfuscated* datarmnet-ext drop
+# (datarmnet-ext/perf_tether/rmnet_perf_tether_main.c), which is what the ROM
+# .ko was built from: its .symtab (DATARMNET233bccd449 etc.), its .modinfo,
+# all 29 import CRCs and every function body reproduce bit-for-bit from it.
+#
+# The published drop does not contain the datarmnet "core" headers
+# (vendor/qcom/opensource/datarmnet/core).  include/ therefore holds minimal,
+# declaration-only reconstructions of rmnet_map.h, rmnet_qmap.h,
+# rmnet_module.h and rmnet_descriptor.h, derived from the ROM ELF and verified
+# by byte-identical code generation (see 07-verify/REBUILD-rmnet_perf_tether.md).
+#
+# Build (out-of-tree, against the project kernel tree):
+#   make -C /work/mz-6125 M=<this dir> ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+#        KBUILD_EXTRA_SYMBOLS=/work/rmnetpt/rmnet_core.symvers modules
+#
+# rmnet_core.symvers is generated from the ROM rmnet_core.ko's own
+# __ksymtab/__kcrctab (no fabricated CRCs); it only supplies the provider CRCs
+# and the "rmnet_core" module name for .modinfo depends=.
+#
+obj-m += rmnet_perf_tether.o
+
+ccflags-y := -I$(src)/include \
+             $(call cc-option,-Wno-misleading-indentation)

@@ -1,0 +1,5 @@
+obj-m := cirrus_cali_dlkm.o
+cirrus_cali_dlkm-y := cirrus-cali.o
+
+# ROM __FILE__ is ../vendor/qcom/opensource/audio-kernel/asoc/codecs/cs35l43/cirrus-cali.c
+ccflags-y += -ffile-prefix-map=$(src)/=../vendor/qcom/opensource/audio-kernel/asoc/codecs/cs35l43/

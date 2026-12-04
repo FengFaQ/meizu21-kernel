@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config MEIZU_CS35L43
+	tristate "Meizu CS35L43 amplifier driver"
+	default m

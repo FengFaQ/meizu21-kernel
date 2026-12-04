@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Rebuild of nt36xxx_i2c (Novatek NT36xxx I2C touchscreen) from vendor source
+#   vendor_qcom_opensource_touch-drivers/nt36xxx @ 9ff7d02
+#
+# Object order is load-bearing: the stock .ko lays out .text/.data/.rodata as
+#   nt36xxx_ext_proc.o, nt36xxx_fw_update.o, nt36xxx_mp_ctrlram.o, nt36xxx.o
+# (stock .text starts at nvt_change_mode/c_start, stock .data at Y_Channel,
+# stock .rodata at nvt_fw_version_seq_ops).  Keeping this order reproduces the
+# stock section layout byte for byte.
+#
+# The module is built from ./nt36xxx/ (not the directory itself) because the
+# stock .ko embeds __FILE__ as
+#   ../vendor/qcom/opensource/touch-drivers/nt36xxx/nt36xxx.c
+# in the fortified "ts->xbuf" bounds-check message; building from the
+# subdirectory with a relative M= path reproduces that string exactly.
+
+obj-m := nt36xxx-i2c.o
+
+nt36xxx-i2c-y := \
+	./nt36xxx/nt36xxx_ext_proc.o \
+	./nt36xxx/nt36xxx_fw_update.o \
+	./nt36xxx/nt36xxx_mp_ctrlram.o \
+	./nt36xxx/nt36xxx.o
+
+# Mirrors Kbuild:136 (LINUX_INC include for CONFIG_TOUCHSCREEN_NT36XXX_I2C).
+# The vendor Kbuild also force-includes nt36xxx_mem_map.h / nt36xxx_mp_ctrlram.h;
+# those two headers carry no include guard (nt36xxx.h pulls mem_map.h itself,
+# mp_ctrlram.c pulls mp_ctrlram.h itself), so force-including them duplicates
+# their definitions. Dropped for that reason only -- nt36xxx.c relies on the
+# force-include of nt36xxx.h (it has no #include of its own) and keeps it.
+ccflags-y += -include $(src)/nt36xxx/nt36xxx.h
+
+# Mirrors Kbuild:64-67 (LINUX_INC include dirs)
+ccflags-y += -Iinclude/linux -Iinclude/linux/drm -Iinclude/linux/gunyah -Iinclude/linux/input
+
+# Mirrors Kbuild:69-79 (CDEFINES)
+KBUILD_CPPFLAGS += -DANI_LITTLE_BYTE_ENDIAN \
+	-DANI_LITTLE_BIT_ENDIAN \
+	-DDOT11F_LITTLE_ENDIAN_HOST \
+	-DANI_COMPILER_TYPE_GCC \
+	-DANI_OS_TYPE_ANDROID=6 \
+	-DPTT_SOCK_SVC_ENABLE \
+	-Wall \
+	-Werror \
+	-D__linux__

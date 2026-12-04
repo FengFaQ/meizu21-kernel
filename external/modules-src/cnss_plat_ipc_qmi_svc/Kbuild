@@ -1,0 +1,13 @@
+# cnss_plat_ipc_qmi_svc - Qualcomm CNSS platform IPC QMI service
+#
+# Reconstructed from the Meizu 21 (M2461 / SM8650 / 6.1.25) vendor_dlkm module
+# cnss_plat_ipc_qmi_svc.ko.  Object split, module description order and the
+# -Wmissing-prototypes flag mirror the vendor Makefile:
+#   cnss_plat_ipc_qmi_svc-y := cnss_plat_ipc_qmi.o cnss_plat_ipc_service_v01.o
+obj-m := cnss_plat_ipc_qmi_svc.o
+cnss_plat_ipc_qmi_svc-y := cnss_plat_ipc_qmi.o cnss_plat_ipc_service_v01.o
+
+ccflags-y += -Wmissing-prototypes
+# The vendor build has CONFIG_CNSS_PLAT_IPC_QMI_SVC=y; this tree does not carry
+# the out-of-tree symbol, so feed it in for the M= build (header gate only).
+ccflags-y += -DCONFIG_CNSS_PLAT_IPC_QMI_SVC=1

@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# External build for rmnet_ctl (vendor datarmnet core).
+#
+# Vendor rule (datarmnet/core/Kbuild):
+#   ifneq (, $(filter y, $(CONFIG_ARCH_PINEAPPLE) $(CONFIG_ARCH_BLAIR) ...))
+#   obj-m += rmnet_ctl.o
+#   rmnet_ctl-y := rmnet_ctl_client.o rmnet_ctl_ipa.o
+#
+# Two deliberate differences, both documented in 07-verify/REBUILD-rmnet_ctl.md:
+#  1. link order is ipa-first.  The ROM .ko lays out rmnet_ctl_ipa.o's .text
+#     (rmnet_ctl_ipa_ready @0x4 .. rmnet_ctl_send_ipa @0x128) before
+#     rmnet_ctl_client.o's, and .bss as ctl_ipa_dev/rmnet_ctl_ipa_registered
+#     then ctl_ep/client_lock.  The vendor Kbuild lists client-first, which
+#     reproduces neither.  Only the link order is changed; no source text.
+#  2. ipa.h comes from the ROM-matched dataipa vendor tree (read-only include).
+
+ccflags-y += -DRMNET_LA_PLATFORM
+# P10-I2: historical absolute path -> explicit root.
+DATAIPA_ROOT ?= /work/ipam2/src-cand-7239069
+ccflags-y += -I$(DATAIPA_ROOT)/drivers/platform/msm/include
+ccflags-y += -I$(DATAIPA_ROOT)/drivers/platform/msm/include/uapi
+
+obj-m += rmnet_ctl.o
+rmnet_ctl-y := rmnet_ctl_ipa.o rmnet_ctl_client.o

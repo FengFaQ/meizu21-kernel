@@ -1,0 +1,103 @@
+load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
+load(
+    "//vendor/meizu/opensource/kernel-modules/build:select_files.bzl",
+    "select_kernel_modules",
+    "select_named_files",
+)
+load(
+    ":public_modules.bzl",
+    "MEIZU21PRO_PUBLIC_EXTERNAL_TARGETS",
+    "MEIZU21PRO_PUBLIC_IN_TREE_OUTPUT_MODULES",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "build.config.meizu21pro",
+])
+
+alias(
+    name = "meizu21pro_gki",
+    actual = "//msm-kernel:pineapple_gki",
+)
+
+select_named_files(
+    name = "meizu21pro_base_artifacts",
+    srcs = [
+        "//common:kernel_aarch64",
+        "//msm-kernel:pineapple_gki",
+    ],
+    basenames = [
+        ".config",
+        "Image",
+        "Image.gz",
+        "Image.lz4",
+        "Module.symvers",
+        "System.map",
+        "kernel_aarch64_Module.symvers",
+        "meizu21pro-pineapple-v1.dtb",
+        "meizu21pro-pineapple-v2.dtb",
+        "modules.builtin",
+        "modules.builtin.modinfo",
+        "vmlinux",
+        "vmlinux.symvers",
+    ] + [
+        "meizu21pro-overlay-{}{}.dtbo".format(
+            "0" if index < 10 else "",
+            index,
+        )
+        for index in range(40)
+    ],
+)
+
+select_kernel_modules(
+    name = "meizu21pro_public_modules",
+    srcs = MEIZU21PRO_PUBLIC_EXTERNAL_TARGETS,
+    excluded_basenames = [
+        "atmel_mxt_ts.ko",
+        "dummy_ts.ko",
+        "focaltech_fts.ko",
+        "ipclite_test.ko",
+        "nt36xxx-i2c.ko",
+        "video.ko",
+    ],
+)
+
+select_kernel_modules(
+    name = "meizu21pro_public_in_tree_modules",
+    srcs = ["//msm-kernel:pineapple_gki"] + [
+        "//msm-kernel:pineapple_gki/{}".format(module)
+        for module in MEIZU21PRO_PUBLIC_IN_TREE_OUTPUT_MODULES
+    ],
+)
+
+select_kernel_modules(
+    name = "meizu21pro_modules",
+    srcs = [
+        ":meizu21pro_public_in_tree_modules",
+        ":meizu21pro_public_modules",
+    ],
+)
+
+copy_to_dist_dir(
+    name = "meizu21pro_gki_dist",
+    data = [
+        ":meizu21pro_base_artifacts",
+        ":meizu21pro_modules",
+    ],
+    dist_dir = "out/meizu21pro-full-source/dist",
+    flat = True,
+    wipe_dist_dir = True,
+    allow_duplicate_filenames = False,
+    log = "info",
+)
+
+copy_to_dist_dir(
+    name = "meizu21pro_gki_uapi_headers_dist",
+    data = ["//msm-kernel:pineapple_gki_merged_kernel_uapi_headers"],
+    dist_dir = "out/meizu21pro-full-source/uapi-headers",
+    flat = True,
+    wipe_dist_dir = True,
+    allow_duplicate_filenames = False,
+    log = "info",
+)

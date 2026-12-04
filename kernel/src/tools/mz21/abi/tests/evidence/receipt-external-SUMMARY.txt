@@ -1,0 +1,17 @@
+case=P1_create_ok                     expect=zero    rc=0   verdict=PASS
+case=P1_verify_ok                     expect=zero    rc=0   verdict=PASS
+case=P3_paths_fields                  expect=zero    rc=0   verdict=PASS
+case=P1_receipt_shape                 expect=zero    rc=0   verdict=PASS
+case=P2_create_intree_only            expect=zero    rc=0   verdict=PASS
+case=P2_verify_intree_only            expect=zero    rc=0   verdict=PASS
+case=P4_create_csv_manifest           expect=zero    rc=0   verdict=PASS
+case=P4_verify_csv_manifest           expect=zero    rc=0   verdict=PASS
+case=N1_verify_tampered_ko            expect=nonzero rc=2   verdict=PASS
+case=N2_verify_cross_batch_symvers    expect=nonzero rc=2   verdict=PASS
+case=N3_create_cross_batch_symvers    expect=nonzero rc=2   verdict=PASS
+case=N4_create_name_collision         expect=nonzero rc=2   verdict=PASS
+case=N5_create_missing_ko             expect=nonzero rc=2   verdict=PASS
+case=N6_create_no_symvers_path        expect=nonzero rc=2   verdict=PASS
+case=N7_unknown_release_fails         expect=nonzero rc=2   verdict=PASS
+case=C1_v1_backward_compat            expect=zero    rc=0   verdict=PASS
+TOTAL=16 FAILED=0

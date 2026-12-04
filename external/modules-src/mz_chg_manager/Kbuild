@@ -1,0 +1,13 @@
+obj-m := mz_chg_manager.o
+
+# UBSAN stays at the kernel default (CONFIG_UBSAN=y + CONFIG_UBSAN_TRAP=y +
+# CONFIG_UBSAN_BOUNDS/ARRAY_BOUNDS/LOCAL_BOUNDS=y in the ROM IKCONFIG): the
+# checks become inline `brk` traps, never an __ubsan_handle_* import.  The
+# indexed access in mz_chg_manager_update_plug_in_status() is instrumented,
+# exactly like the ROM.
+UBSAN_SANITIZE_mz_chg_manager.o := y
+
+# The ROM log prefix contains "mz_chg_manager.c" (i.e. __FILE__ without a
+# directory).  An out-of-tree M= build would otherwise record the absolute
+# build path, so map the source directory away.  Codegen is unaffected.
+ccflags-y += -ffile-prefix-map=$(src)/=

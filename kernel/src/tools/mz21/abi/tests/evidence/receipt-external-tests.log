@@ -1,0 +1,76 @@
+== 收据 v2 外部模块绑定测试 ==
+tool     = /work/p10/wt-i1-receipt/tools/mz21/build-receipt.py
+evidence = /work/p10/out/receipt-ext-tests/run-20261127T224524Z
+release  = 6.1.25-synthetic-g0123456789ab
+
+-- 样本 --
+tree    : /work/p10/out/receipt-ext-tests/run-20261127T224524Z/tree
+manifest: /work/p10/out/receipt-ext-tests/run-20261127T224524Z/external-good.tsv
+
+CASE P1_create_ok                   expect=zero    rc=0   PASS
+  | == build-receipt create (mz21-build-receipt/2) ==
+  | build_dir    : /work/p10/out/receipt-ext-tests/run-20261127T224524Z/tree
+  | modules_dir  : /work/p10/out/receipt-ext-tests/run-20261127T224524Z/tree
+  |   vmlinux                  81  87509401d71b4eca352439e3dff2b24e573e74d168aaf2bb4b4439c949e232d9
+  |   image                    11  9ec9fbf45f809ad2f5f66b8775f61cb862bb28ba0020cc270e97aabd65edaf76
+  |   system_map               25  53139d6471ff580f7dd3081123651c4096ce394054075e26c54152d05b75268a
+CASE P1_verify_ok                   expect=zero    rc=0   PASS
+  | external : 2 个条目；ko 校验 2；symvers 校验 2；kernel_release=6.1.25-synthetic-g0123456789ab
+  | == build-receipt verify (mz21-build-receipt/2) ==
+  | receipt : /work/p10/out/receipt-ext-tests/run-20261127T224524Z/receipt-v2.json
+  | build   : /work/p10/out/receipt-ext-tests/run-20261127T224524Z/tree
+  | modules : /work/p10/out/receipt-ext-tests/run-20261127T224524Z/tree（1 个 .ko）
+  | artifacts checked: 6；module hashes checked: 1；external: 2
+CASE P3_paths_fields                expect=zero    rc=0   PASS
+  | EXTERNAL_COUNT=2 KERNEL_RELEASE=6.1.25-synthetic-g0123456789ab EXTERNAL_KO_PATHS=/work/p10/out/receipt-ext-tests/run-20261127T224524Z/external/ext_alpha.ko /work/p10/out/receipt-ext-tests/run-20261127T224524Z/external/ex
+CASE P1_receipt_shape               expect=zero    rc=0   PASS
+  | schema=mz21-build-receipt/2 external.count=2 kernel.release=6.1.25-synthetic-g0123456789ab
+CASE P2_create_intree_only          expect=zero    rc=0   PASS
+CASE P2_verify_intree_only          expect=zero    rc=0   PASS
+  | external : 0 个条目；ko 校验 0；symvers 校验 0；kernel_release=6.1.25-synthetic-g0123456789ab
+  | == build-receipt verify (mz21-build-receipt/2) ==
+  | receipt : /work/p10/out/receipt-ext-tests/run-20261127T224524Z/receipt-intree-only.json
+  | build   : /work/p10/out/receipt-ext-tests/run-20261127T224524Z/tree
+  | modules : /work/p10/out/receipt-ext-tests/run-20261127T224524Z/tree（1 个 .ko）
+  | artifacts checked: 6；module hashes checked: 1；external: 0
+CASE P4_create_csv_manifest         expect=zero    rc=0   PASS
+  | == build-receipt create (mz21-build-receipt/2) ==
+  | build_dir    : /work/p10/out/receipt-ext-tests/run-20261127T224524Z/tree
+  | modules_dir  : /work/p10/out/receipt-ext-tests/run-20261127T224524Z/tree
+  |   vmlinux                  81  87509401d71b4eca352439e3dff2b24e573e74d168aaf2bb4b4439c949e232d9
+  |   image                    11  9ec9fbf45f809ad2f5f66b8775f61cb862bb28ba0020cc270e97aabd65edaf76
+  |   system_map               25  53139d6471ff580f7dd3081123651c4096ce394054075e26c54152d05b75268a
+CASE P4_verify_csv_manifest         expect=zero    rc=0   PASS
+  | manifest.format='csv'
+CASE N1_verify_tampered_ko          expect=nonzero rc=2   PASS
+  | FAIL EXT-SHA ext_alpha: receipt=6904d091e1b1b0e1 actual=c7d840af4ecf4ce7
+  | FAIL EXT-SIZE ext_alpha: receipt=78 actual=79
+  | VERIFY FAILED: 2 项
+CASE N2_verify_cross_batch_symvers  expect=nonzero rc=2   PASS
+  | FAIL EXT-SYM-SHA ext_beta: receipt=181d763ca4066988 actual=e74afa7263edf4ba
+  | FAIL EXT-BATCH ext_beta symvers 与树内 artifacts.symvers 不同批（e74afa7263edf4ba != 181d763ca4066988）
+  | VERIFY FAILED: 2 项
+CASE N3_create_cross_batch_symvers  expect=nonzero rc=2   PASS
+  | build-receipt: ERROR: 外部 module ext_alpha 的 symvers 非同一批次: e74afa7263edf4ba != 收据树内 181d763ca4066988
+CASE N4_create_name_collision       expect=nonzero rc=2   PASS
+  | build-receipt: ERROR: 外部 module 与树内 modules.order 重名: tree_mod（拒绝静默覆盖树内模块）
+CASE N5_create_missing_ko           expect=nonzero rc=2   PASS
+  | build-receipt: ERROR: 外部 module ext_missing 的 ko 不存在: /work/p10/out/receipt-ext-tests/run-20261127T224524Z/external/does_not_exist.ko
+CASE N6_create_no_symvers_path      expect=nonzero rc=2   PASS
+  | build-receipt: ERROR: 外部 module ext_alpha 缺少 symvers_path（无法证明与树内同批）
+CASE N7_unknown_release_fails       expect=nonzero rc=2   PASS
+  | rc=2 recorded_release='UNKNOWN' stderr=build-receipt: WARN: 取不到树内 kernel_release（include/config/kernel.release 与 vmlinux 均不可用）：外部 ko 的 vermagic 无法证明同批，收据记为 UNKNOWN——本次 create 判失败。
+  | build-receipt: ERROR: kernel_release UNKNOWN，外部模块同批性无法证明（收据
+CASE C1_v1_backward_compat          expect=zero    rc=0   PASS
+  | external : 无（schema mz21-build-receipt/1，向后兼容：v1 不绑定外部模块）
+  | == build-receipt verify (mz21-build-receipt/1) ==
+  | receipt : /work/p10/out/receipt-ext-tests/run-20261127T224524Z/receipt-v1.json
+  | build   : /work/p10/out/receipt-ext-tests/run-20261127T224524Z/tree
+  | modules : /work/p10/out/receipt-ext-tests/run-20261127T224524Z/tree（1 个 .ko）
+  | artifacts checked: 6；module hashes checked: 1；external: 0
+
+SUMMARY: 16 例，0 例不符合预期
+evidence: /work/p10/out/receipt-ext-tests/run-20261127T224524Z/SUMMARY.txt
+RESULT: PASS
+
+EXIT=0

@@ -1,0 +1,3 @@
+# mz_mrg - Meizu Multiple Rail Governor Driver (out-of-tree rebuild)
+obj-m += mz_mrg.o
+ccflags-y += -I$(src)

@@ -1,0 +1,3 @@
+0x6fdbaa2a	ipc_log_context_create	kernel/trace/qcom_ipc_logging	EXPORT_SYMBOL	
+0x8b83a1e8	ipc_log_string	kernel/trace/qcom_ipc_logging	EXPORT_SYMBOL	
+0xf470e1fe	ipc_log_context_destroy	kernel/trace/qcom_ipc_logging	EXPORT_SYMBOL	

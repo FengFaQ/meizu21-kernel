@@ -1,0 +1,4 @@
+0x0ada3b61	qcom_spss_set_fw_name	qcom_spss	EXPORT_SYMBOL	
+0xbde9f297	get_spss_image_size	qcom_spss	EXPORT_SYMBOL	
+0x0fa538df	qcom_register_ssr_notifier	rproc_qcom_common	EXPORT_SYMBOL_GPL	
+0xd6cc0cc0	qcom_unregister_ssr_notifier	rproc_qcom_common	EXPORT_SYMBOL_GPL	

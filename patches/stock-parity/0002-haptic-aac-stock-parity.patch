@@ -1,0 +1,47 @@
+--- a/aac_haptic/haptic_drv.c
++++ b/aac_haptic/haptic_drv.c
+@@ -1132,15 +1132,12 @@
+     mutex_unlock(&haptic_data->lock);
+ }
+ #else
+-/*
+ static enum led_brightness brightness_get(struct led_classdev *vdev)
+ {
+     struct ics_haptic_data *haptic_data = container_of(vdev, struct ics_haptic_data, vib_dev);
+ 
+     return haptic_data->amplitude;
+ }
+-*/
+-/*
+ static void brightness_set(struct led_classdev *vdev, enum led_brightness level)
+ {
+     struct ics_haptic_data *haptic_data = container_of(vdev, struct ics_haptic_data, vib_dev);
+@@ -1156,7 +1153,6 @@
+     }
+     mutex_unlock(&haptic_data->lock);
+ }
+-*/
+ #endif
+ 
+ static int32_t vibrator_init(struct ics_haptic_data *haptic_data)
+@@ -1184,9 +1180,17 @@
+     }
+ #else
+     ics_info("%s: create sysfs!\n", __func__);
+-    //haptic_data->vib_dev.name = haptic_data->vib_name;
+-    //haptic_data->vib_dev.brightness_get = brightness_get;
+-    //haptic_data->vib_dev.brightness_set = brightness_set;
++    haptic_data->vib_dev.name = haptic_data->vib_name;
++    haptic_data->vib_dev.max_brightness = 255;
++    haptic_data->vib_dev.brightness_get = brightness_get;
++    haptic_data->vib_dev.brightness_set = brightness_set;
++    ret = devm_led_classdev_register_ext(&haptic_data->client->dev,
++                     &haptic_data->vib_dev, NULL);
++    if (ret < 0)
++    {
++        ics_err("%s: failed to register led classdev! ret = %d\n", __func__, ret);
++        return ret;
++    }
+     ret = sysfs_create_group(&haptic_data->client->dev.kobj, &ics_haptic_attribute_group);
+     if (ret < 0)
+     {

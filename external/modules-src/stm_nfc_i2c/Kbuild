@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# stm_nfc_i2c — STMicroelectronics ST21NFC I2C NFC controller driver
+#
+# Source provenance (verified by srcversion):
+#   Qualcomm vendor/qcom/opensource/nfc-st-driver
+#   commit 62a634bd49827bd7be75ff10d622e81dcadb84a7
+#   ("st nfc: driver: fix vedor checker errors", 2023-06-12)
+#   Mirror: https://github.com/OnePlus-12-Development/vendor_qcom_opensource_nfc-st-driver
+#
+# The ROM .ko carries srcversion=62028373CA0263D61E4FE21.  modpost derives it
+# from the whitespace/comment-stripped text of nfc/st21nfc.c; only this exact
+# snapshot reproduces it (every later commit in the same branch yields a
+# different srcversion while still compiling to identical code).
+#
+# The vendor Kbuild is:
+#   obj-m += stm_nfc_i2c.o
+#   stm_nfc_i2c-y := nfc/st21nfc.o
+#   ccflags-y := $(call cc-option,-Wno-misleading-indentation)
+#   LINUXINCLUDE += -I$(NFC_ROOT)/include/uapi/linux/nfc/
+#   LINUXINCLUDE += -I.../securemsm-kernel/{smcinvoke,linux,include/linux}
+# This file keeps the object layout and adds the two include roots as ccflags-y
+# so the same source builds with a plain `make M=` (no Android build system).
+
+obj-m := stm_nfc_i2c.o
+stm_nfc_i2c-y := nfc/st21nfc.o
+
+# at 62a634b st21nfc.c includes "include/uapi/linux/nfc/st_uapi.h" from the
+# module root, hence -I$(src); the securemsm headers provide
+# smcinvoke_object.h / IClientEnv.h (get_client_env_object).
+SECUREMSM_DIR ?= /work/vendor/vendor_qcom_opensource_securemsm-kernel
+ccflags-y += -I$(src)
+ccflags-y += -I$(SECUREMSM_DIR)/include/linux
+ccflags-y += -I$(SECUREMSM_DIR)/smcinvoke
+ccflags-y += $(call cc-option,-Wno-misleading-indentation)

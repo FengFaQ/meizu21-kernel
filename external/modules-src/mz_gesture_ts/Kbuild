@@ -1,0 +1,11 @@
+obj-m := mz_gesture_ts.o
+
+# The vendor built all 304 vendor_dlkm modules with UBSAN instrumentation
+# disabled: not one of them imports a __ubsan_handle_* symbol, and the ROM's
+# mz_gesture_ts.ko contains no bounds check around its 8-byte read of the
+# 4-byte gesture_mask field.  This kernel's baseline config has
+# CONFIG_UBSAN_BOUNDS=y, so instrumenting that access inserts 12 extra
+# instructions per use and inflates mz_gesture_report by 0x74 bytes.
+# Turning UBSAN off for this object reproduces the vendor's compile flags.
+# This is a build-environment difference, not a source difference.
+UBSAN_SANITIZE_mz_gesture_ts.o := n

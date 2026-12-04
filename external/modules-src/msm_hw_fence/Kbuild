@@ -1,0 +1,49 @@
+obj-m := msm_hw_fence.o
+
+msm_hw_fence-y := msm_hw_fence_main.o \
+                  msm_hw_fence_core.o \
+                  msm_hw_fence_queue.o \
+                  msm_hw_fence_utils.o \
+                  msm_hw_fence_init.o \
+                  msm_hw_fence_synx.o \
+                  msm_hw_fence_hwsync.o \
+                  msm_hw_fence_debugfs.o
+
+# CONFIG_QTI_HW_FENCE is a vendor_dlkm-only option: no Kconfig in this tree
+# defines it, so an out-of-tree M= build never sets it.  The public header
+# include/linux/soc/qcom/msm_hw_fence.h guards its 15 real prototypes with
+# "#if IS_ENABLED(CONFIG_QTI_HW_FENCE)" and otherwise expands static inline
+# stubs returning -EINVAL -- which collide with this module's real definitions
+# ("redefinition of 'msm_hw_fence_register'" ...).
+#
+# The stock value is proven by the vendor build fragments themselves:
+# vendor_qcom_opensource_display-drivers/config/gki_pineappledisp.conf exports
+#   export CONFIG_QTI_HW_FENCE=y
+# i.e. the vendor convention is a plain "=y" feature switch (compare
+# CONFIG_DRM_MSM=y there while the modules themselves are DLKMs).
+ccflags-y += -DCONFIG_QTI_HW_FENCE=1
+
+# msm_hw_fence_synx.c includes <synx_api.h>, which lives in the separate
+# vendor_qcom_opensource_synx-kernel repo (the two modules ship as siblings
+# under vendor/qcom/opensource/ in the stock tree).  Mirror the include path
+# that repo's own msm/Kbuild exports:
+#     -I$(SYNX_ROOT)/include -I$(SYNX_ROOT)/include/uapi
+#     -I$(SYNX_ROOT)/include/uapi/synx/media -I$(SYNX_ROOT)/msm/synx
+# and its pineapple define.  Override HWFENCE_SYNX_ROOT when the checkout
+# lives elsewhere.
+HWFENCE_SYNX_ROOT ?= $(src)/../vendor_qcom_opensource_synx-kernel
+ccflags-y += -I$(HWFENCE_SYNX_ROOT)/include \
+             -I$(HWFENCE_SYNX_ROOT)/include/uapi \
+             -I$(HWFENCE_SYNX_ROOT)/include/uapi/synx/media \
+             -I$(HWFENCE_SYNX_ROOT)/msm/synx \
+             -DCONFIG_SYNX_PINEAPPLE=1
+
+# Sanitizer status of the stock build: the ROM and our Image have identical
+# IKCONFIG settings -- CONFIG_UBSAN=y, CONFIG_UBSAN_TRAP=y,
+# CONFIG_UBSAN_BOUNDS=y, CONFIG_UBSAN_SANITIZE_ALL=y, CONFIG_KASAN=y,
+# CONFIG_KASAN_HW_TAGS=y.  With UBSAN_TRAP=y every check is inlined as a
+# `brk` trap, so a module built that way imports *no* __ubsan_handle_* symbol.
+# "No __ubsan_handle_* import" therefore does NOT mean "not instrumented"; the
+# sanitizers must stay at the tree defaults to reproduce the ROM code size
+# (evidence: qcom_reboot_reason matches the ROM function sizes byte for byte
+# with sanitizers on, and is far too small with them off).

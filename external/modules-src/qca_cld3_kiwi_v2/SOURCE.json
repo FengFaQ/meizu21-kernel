@@ -1,0 +1,72 @@
+{
+  "module": "qca_cld3_kiwi_v2",
+  "rom": "/Volumes/机械/设备树/reverse/modules/vendor_dlkm/vendor_dlkm/lib/modules/qca_cld3_kiwi_v2.ko",
+  "source_layout": {
+    "kernel_srctree": "/work/mz-6125 (HEAD e3874b633)",
+    "build_cwd": "/work/mz-6125",
+    "module_path_arg": "../vendor/qcom/opensource/wlan/qcacld-3.0",
+    "why_relative": "ROM .rodata carries __FILE__ = ../vendor/qcom/opensource/wlan/qcacld-3.0/<file>; the same relative layout is required for the string and relocation bytes to line up.",
+    "tree": {
+      "qcacld-3.0": {
+        "url": "https://github.com/meizu-8650-kernel/vendor_qcom_opensource_wlan_qcacld-3.0",
+        "commit": "26e5cdcac473923649df458a89161e66b1551e0e",
+        "branch": "seventeen",
+        "submodule_links": {
+          "cmn": "../qca-wifi-host-cmn",
+          "api": "../fw-api"
+        }
+      },
+      "qca-wifi-host-cmn": {
+        "url": "https://git.codelinaro.org/clo/la/platform/vendor/qcom-opensource/wlan/qca-wifi-host-cmn",
+        "commit": "57bb4a31c46a93ce6b05a66eadd856cc336ac5ae",
+        "ref": "refs/heads/wlan-cmn.driver.lnx.2.0.r110-rel",
+        "from": "kernel_manifest meizu_21_pro.xml"
+      },
+      "fw-api": {
+        "url": "https://git.codelinaro.org/clo/la/platform/vendor/qcom-opensource/wlan/fw-api",
+        "commit": "305c3a1f8665ab35f6f09e83f533dfef5974cb3f",
+        "ref": "refs/heads/wlan-api.lnx.1.0.r176-rel",
+        "from": "kernel_manifest meizu_21_pro.xml"
+      },
+      "platform": {
+        "url": "https://github.com/meizu-8650-kernel/vendor_qcom_opensource_wlan_platform",
+        "commit": "7df491cb7bba89ccf5c5a52950314d07d3bb3d3f",
+        "branch": "seventeen",
+        "note": "provides cnss2/cnss_utils/cnss_prealloc/cnss_nl symbols imported by the module; built separately only to obtain Module.symvers"
+      },
+      "dataipa": {
+        "path": "/work/vendor/vendor_qcom_opensource_dataipa",
+        "note": "CONFIG_IPA_OUT_OF_TREE needs config/dataipa_vendor.h; its Module.symvers (ipam.ko build) supplies the 23 ipa_* imports"
+      }
+    }
+  },
+  "build_config": {
+    "profile": "pineapple_gki_kiwi_v2",
+    "defconfig": "configs/pineapple_gki_kiwi_v2_defconfig",
+    "arch_config": "CONFIG_ARCH_PINEAPPLE=y (SM8650)",
+    "module_name": "qca_cld3_kiwi_v2",
+    "device_name": "kiwi_v2",
+    "ipa_out_of_tree": true,
+    "wlan_cfg_override": [
+      "CONFIG_WLAN_OBJMGR_DEBUG=y",
+      "CONFIG_WLAN_OBJMGR_REF_ID_TRACE=y",
+      "CONFIG_PANIC_ON_BUG=y",
+      "CONFIG_WLAN_WARN_ON_ASSERT=y",
+      "CONFIG_HIF_DEBUG=y",
+      "CONFIG_HIF_CE_DEBUG_DATA_BUF=y",
+      "CONFIG_ENABLE_SCHED_HISTORY_SIZE=y",
+      "CONFIG_SCHED_HISTORY_SIZE=256"
+    ],
+    "override_evidence": "ROM exports the WLAN_OBJMGR_DEBUG/REF_ID_TRACE wrappers (wlan_objmgr_*_debug, wlan_print_*), __qdf_bug, get_next_record_index, hif_clear_ce_desc_debug_data, sched_history_print, hif_display_latest_desc_hist, and has 7800 B of __bug_table (vs 2040 B with the plain GKI profile); it does NOT contain qdf_talloc_unit_test/dsc_test/qdf_tracker_*/qdf_mem_*_debug, so CONFIG_QDF_TEST, CONFIG_DSC_TEST, CONFIG_LEAK_DETECTION and the MEMORY_DEBUG/TIMER_MANAGER bundle are off.",
+    "rejected_variants": {
+      "pineapple_consolidate_kiwi-v2_defconfig": "compile failure in wlan_hdd_assoc.c (incomplete struct roam_frame_info / roam_btm_response_data in wlan_cm_roam_public_struct.h) - snapshot does not build with the public consolidate profile",
+      "gki_no_overrides": "30 ROM exports missing (debug wrappers), __bug_table 2040 B",
+      "gki_plus_12_overrides": "adding CONFIG_LEAK_DETECTION/QDF_NBUF_HISTORY_SIZE/MAX_LOGS renames qdf_mem_*/qdf_nbuf_*/qdf_mc_timer_* to _debug variants and inflates .bss to 3.31 MB; 59 extra exports"
+    }
+  },
+  "unknown_source_deltas": [
+    "qdf_get_localtime_with_usec (ROM exports, 216 B) is absent from every fetched qca-wifi-host-cmn release r60..r120 and the full r110 history",
+    "qdf_pm_system_irq_wakeup (ROM exports, 28 B) likewise absent; ROM also imports pm_system_irq_wakeup which the public tree never references",
+    "public tree contains newer APIs absent from ROM: qdf_reg_qmi_indication, qdf_register_qmi_indication_callback, wlan_objmgr_vdev_mlo_dev_ctxt_attach/detach, ucfg_ipa_set_perf_level_bw[_enabled], wlan_cfg_rx_buffer_size, hal_srng_dst_update_hp_addr"
+  ]
+}

@@ -1,0 +1,69 @@
+#
+# rmnet_wlan -- RMNET WLAN handler (datarmnet-ext/wlan)
+#
+# Rebuilt for M2461 (SM8650, 6.1.25).
+#
+# The .c/.h files here are the vendor's *obfuscated* datarmnet-ext wlan
+# sources (DATARMNET* symbol names, hex-escaped strings, arithmetic constant
+# macros), i.e. the exact translation units the ROM .ko was built from:
+# every DATARMNET* symbol name, .modinfo entry, all 70 import CRCs and all
+# 71 function bodies reproduce bit-for-bit from them.
+#
+# Provenance (git.codelinaro.org/clo/la/platform/vendor/qcom/opensource/
+# datarmnet-ext), blobs at commit db9cb1184a3fe2e5cad573168dbc3c346e42f56c
+# (2023-10-06) -- a wlan revision before the 2024-06-27 delayed_work
+# conversion (commit f4050ba).  34 commits carry these exact blobs:
+#   c839baf157aaf7f712898f6ee705298b5be46c09  rmnet_wlan_connection.c
+#   504cc5b27886b97e21782352b042cae7d086cc18  rmnet_wlan_fragment.c
+#   d4f7176d61a9b5af382c778ea0216dcbedf76495  rmnet_wlan_main.c
+#   1fb6933dd16ece8676cf7fb7eb5b7a36e65b476f  rmnet_wlan_genl.c
+#   db37dcd59a8264174ec20f92655f484fb3652522  rmnet_wlan_stats.c
+#   3729bca7a5d21b67384437260292ce7ecb1a11c3  rmnet_wlan.h
+#   43129a576d4ad1751d17ba6cd4365844f8b2436b  rmnet_wlan_connection.h
+#   c5a191251264fe83f089d963590c9f762fb4c325  rmnet_wlan_fragment.h
+#   f38f3686d60c38dee7763385247f9c7cf37b5cbd  rmnet_wlan_genl.h
+#   9d070692cdc79d62fb3616f062de2daa02c663e2  rmnet_wlan_stats.h
+# The local meizu datarmnet-ext mirror (/work/vendor/datarmnet-ext/wlan,
+# commit d826d29) carries the *newer* 2024 revision, which replaced the
+# hrtimer-based fragment/connection timeout with delayed_work and moved the
+# static helpers below the exported API; it reproduces only 54/66 functions.
+# It is not the build input (see 07-verify/REBUILD-rmnet_wlan.md, delta D1).
+#
+# include/ holds the datarmnet "core" headers the TUs need
+# (rmnet_module.h -> rmnet_hook.h -> rmnet_descriptor.h -> rmnet_config.h,
+# rmnet_map.h); they are the real upstream headers from
+#   vendor_qcom_opensource_datarmnet @ 1c44bacd69ccc36a5c48dc7d90f8c27a4daea73a
+# (mirror: github.com/meizu-8650-kernel/vendor_qcom_opensource_datarmnet),
+# not reconstructions.  Only these 5 headers are required; no core file is
+# compiled.
+#
+# Object order matters for byte fidelity: the ROM was linked
+# connection -> fragment -> genl -> main -> stats, and .text is laid out in
+# link order.  Keep rmnet_wlan-y in exactly this order.
+#
+# Build (out-of-tree, against the project kernel tree):
+#   make -C /work/mz-6125 M=<this dir> ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+#        KBUILD_EXTRA_SYMBOLS=/work/rmnetwlan/rmnet_core.symvers modules
+#
+# rmnet_core.symvers is generated from the ROM rmnet_core.ko's own
+# __ksymtab/__kcrctab (07-verify/rmnet_core.symvers; scripts/ko_exports.py).
+# It supplies the provider symbols this module imports
+# (rmnet_module_hook_register, rmnet_module_hook_unregister_no_sync,
+# rmnet_wlan_ll_tuple_hook) and the "rmnet_core" name for .modinfo depends=.
+# rmnet_wlan_ll_tuple_hook is exported by rmnet_core (not by vmlinux, despite
+# include/ksym/ having a placeholder for it).  No CRC is fabricated and the
+# kernel tree's Module.symvers is not touched.
+#
+# -Wno-misleading-indentation is required by the obfuscated formatting; the
+# vendor Kbuild applies the same flag.
+#
+obj-m += rmnet_wlan.o
+
+ccflags-y := -I$(src)/include \
+             $(call cc-option,-Wno-misleading-indentation)
+
+rmnet_wlan-y := rmnet_wlan_connection.o \
+                rmnet_wlan_fragment.o \
+                rmnet_wlan_genl.o \
+                rmnet_wlan_main.o \
+                rmnet_wlan_stats.o

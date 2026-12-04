@@ -1,0 +1,12 @@
+obj-m := mz_soc_linearize.o
+
+# The ROM was built with the stock vendor UBSAN configuration
+# (CONFIG_UBSAN=y, CONFIG_UBSAN_TRAP=y, CONFIG_UBSAN_BOUNDS=y,
+# CONFIG_UBSAN_LOCAL_BOUNDS=y).  The array indexes in
+# mz_soc_linearize_plug_in_status / linearize_delayed_work_cb therefore compile
+# to inline `brk` traps, never to __ubsan_handle_* imports.
+UBSAN_SANITIZE_mz_soc_linearize.o := y
+
+# The ROM log prefix carries "mz_soc_linearize.c" (__FILE__ without any
+# directory); an out-of-tree M= build would otherwise embed the absolute path.
+ccflags-y += -ffile-prefix-map=$(src)/=

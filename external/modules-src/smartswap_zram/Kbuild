@@ -1,0 +1,3 @@
+obj-m := smartswap_zram.o
+smartswap_zram-y := zram_drv.o zcomp.o smartmain.o smartswap.o
+ccflags-y += -DCONFIG_ZRAM_DEF_COMP=\"lzo\"

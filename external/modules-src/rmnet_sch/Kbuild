@@ -1,0 +1,22 @@
+#
+# rmnet_sch -- RMNET SCH qdisc (Qualcomm datarmnet-ext/sch)
+#
+# Rebuilt for M2461 (SM8650, 6.1.25) from the vendor's *obfuscated*
+# datarmnet-ext/sch drop (/work/vendor/datarmnet-ext/sch/rmnet_sch_main.c):
+# DATARMNET* symbol names, hex-escaped strings and arithmetic constant
+# macros.  The ROM .ko was built from exactly this variant: all 9 function
+# bodies, all 15 loadable .text/.rodata/.data sections, the 9 import CRCs
+# and the 184-byte Qdisc_ops object reproduce bit-for-bit.
+#
+# The unobfuscated twin (/work/vendor/datarmnet-ext/src/sch/) is the same
+# source semantically and documents the numeric tables; it is not built here.
+#
+# Build (out-of-tree, against the project kernel tree):
+#   make -C /work/mz-6125 M=<this dir> ARCH=arm64 LLVM=1 LLVM_IAS=1 -j2 modules
+#
+# No ROM-only imports: every undefined symbol of the module is present in
+# the tree's Module.symvers (register_qdisc/unregister_qdisc/etc.), so no
+# KBUILD_EXTRA_SYMBOLS is needed and the tree is not modified.
+#
+obj-m := rmnet_sch.o
+ccflags-y := $(call cc-option,-Wno-misleading-indentation)

@@ -1,0 +1,7 @@
+obj-m := mpower_logger.o
+
+# UBSAN/KASAN keep the kernel defaults (CONFIG_UBSAN=y + CONFIG_UBSAN_TRAP=y,
+# KASAN on).  The ROM body contains the UBSAN traps this code is expected to
+# have (`brk #0x1` for the 131072-byte data[] index and `brk #0x5512`/`brk #1`
+# for tmpbuf[]); they are reproduced by -fsanitize=bounds, not added by hand.
+UBSAN_SANITIZE_mpower_logger.o := y

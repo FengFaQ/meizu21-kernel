@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+obj-m += mz_thermal_constant.o
+obj-m += mz_thermal_virtual.o

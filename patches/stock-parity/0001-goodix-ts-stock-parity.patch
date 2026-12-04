@@ -1,0 +1,894 @@
+diff -ruN a/goodix_ts/goodix_berlin_driver/goodix_ts_core.c b/goodix_ts/goodix_berlin_driver/goodix_ts_core.c
+--- a/goodix_ts/goodix_berlin_driver/goodix_ts_core.c	2026-12-03 21:16:58.430000000 -0800
++++ b/goodix_ts/goodix_berlin_driver/goodix_ts_core.c	2026-12-04 01:17:02.280000000 -0800
+@@ -32,6 +32,21 @@
+ #include "goodix_ts_core.h"
+ #include "goodix_m2481.h"
+ 
++/*
++ * Meizu Flyme 12.6.0 (M2461) stock-parity dependencies.  The stock
++ * goodix_ts.ko imports these symbols from mz_gesture_ts.ko, mz_chg_manager.ko
++ * and boot_mode.ko; the open QTI source never had the code that uses them.
++ */
++extern int register_mpower_notifier(struct notifier_block *nb);
++extern int unregister_mpower_notifier(struct notifier_block *nb);
++extern int get_boot_mode(void);
++extern int FOD_switch_enable;
++extern int Gesture_switch_enable;
++extern int mz_gesture_report(struct input_dev *input, unsigned int gesture,
++			     unsigned int action);
++int goodix_ts_power_on(struct goodix_ts_core *cd);
++int goodix_ts_power_off(struct goodix_ts_core *cd);
++
+ #define GOODIX_DEFAULT_CFG_NAME		"goodix_cfg_group.cfg"
+ #define GOOIDX_INPUT_PHYS			"goodix_ts/input0"
+ 
+@@ -482,11 +497,682 @@
+ 		ts_info("success write command wireless_charge_disable_buff");
+ 		msleep(GOODIX_MEIZU_CMD_DELAY_MS);
+ 		break;
++	case 20:
++		ret = cd->hw_ops->write(cd, GOODIX_MEIZU_CMD_REG,
++				wireless_charge_disable_buff,
++				GOODIX_MEIZU_CMD_LEN_CHARGE);
++		if (ret < 0) {
++			ts_err("failed write command wireless_charge_disable_buff");
++			return -EINVAL;
++		}
++		ts_info("success write command wireless_charge_disable_buff");
++		msleep(GOODIX_MEIZU_CMD_DELAY_MS);
++		break;
+ 	}
+ 
+ 	return 0;
+ }
+ 
++
++/* ==========================================================================
++ * Meizu Flyme 12.6.0 stock-parity extension (M2461 goodix_ts.ko).
++ *
++ * Every command payload, register (GOODIX_MEIZU_CMD_REG = 0x10174), length
++ * and sysfs attribute name below is taken byte-for-byte from the stock
++ * vendor_dlkm/goodix_ts.ko .text.  The annotated disassembly is preserved at
++ * work/tasks/zcode-i54/07/out/recover-touch-tof/annotated/.
++ * ========================================================================== */
++
++static int goodix_meizu_cmd(struct goodix_ts_core *cd, const u8 *buf, int len)
++{
++	return cd->hw_ops->write(cd, GOODIX_MEIZU_CMD_REG, (u8 *)buf, len);
++}
++
++/* Stock symbol: goodix_fingerprint_function (a.k.a. INT4 / intr2 gate). */
++int goodix_fingerprint_function(struct goodix_ts_core *cd, int enable)
++{
++	static const u8 intr2_disable_buff[7] = {0x00, 0x00, 0x05, 0xa5,
++						 0x02, 0xac, 0x00};
++	static const u8 intr2_enable_buff[7] = {0x00, 0x00, 0x05, 0xa5,
++						0x03, 0xad, 0x00};
++	int ret;
++
++	if (enable == 1) {
++		ret = goodix_meizu_cmd(cd, intr2_enable_buff, 7);
++		if (ret < 0) {
++			ts_err("failed write command intr2 enable");
++			return -EINVAL;
++		}
++		msleep(GOODIX_MEIZU_CMD_DELAY_MS);
++		ts_info("INT4 enable");
++	} else {
++		ret = goodix_meizu_cmd(cd, intr2_disable_buff, 7);
++		if (ret < 0) {
++			ts_err("failed write command intr2 disable");
++			return -EINVAL;
++		}
++		msleep(GOODIX_MEIZU_CMD_DELAY_MS);
++		ts_info("INT4 disable");
++	}
++	return 0;
++}
++
++static ssize_t goodix_meizu_two_way(struct device *dev, const char *buf,
++		size_t count, const u8 *disable_buf, const u8 *enable_buf,
++		int len, const char *tag)
++{
++	struct goodix_ts_core *cd = dev_get_drvdata(dev);
++	unsigned int value = 0;
++	int ret;
++
++	if (!buf || !count)
++		return -EINVAL;
++	if (kstrtouint(buf, 0, &value)) {
++		ts_err("failed create convert when write %s", tag);
++		return -EINVAL;
++	}
++	if (value == 1)
++		ret = goodix_meizu_cmd(cd, enable_buf, len);
++	else if (value == 0)
++		ret = goodix_meizu_cmd(cd, disable_buf, len);
++	else
++		return count;
++	if (ret < 0) {
++		ts_err("failed write command %s", tag);
++		return -EINVAL;
++	}
++	return count;
++}
++
++static ssize_t goodix_ts_FOD_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count)
++{
++	static const u8 disable_buff[7] = {0x00, 0x00, 0x05, 0x14,
++					   0x01, 0x1a, 0x00};
++	static const u8 enable_buff[7] = {0x00, 0x00, 0x05, 0x14,
++					  0x00, 0x19, 0x00};
++
++	return goodix_meizu_two_way(dev, buf, count, disable_buff, enable_buff,
++				    7, "goodix_ts_FOD_node");
++}
++
++static ssize_t goodix_ts_game_mode_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count)
++{
++	static const u8 disable_buff[7] = {0x00, 0x00, 0x05, 0xc1,
++					   0x00, 0xc6, 0x00};
++	static const u8 enable_buff[7] = {0x00, 0x00, 0x05, 0xc1,
++					  0x01, 0xc7, 0x00};
++
++	return goodix_meizu_two_way(dev, buf, count, disable_buff, enable_buff,
++				    7, "game_mode_node");
++}
++
++static ssize_t goodix_ts_intr2_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count)
++{
++	static const u8 up_buff[7] = {0x00, 0x00, 0x05, 0xa5,
++				      0x00, 0xaa, 0x00};
++	static const u8 down_buff[7] = {0x00, 0x00, 0x05, 0xa5,
++					0x01, 0xab, 0x00};
++
++	return goodix_meizu_two_way(dev, buf, count, up_buff, down_buff,
++				    7, "intr2_test_node");
++}
++
++static ssize_t goodix_ts_intr2_enable_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count)
++{
++	static const u8 disable_buff[7] = {0x00, 0x00, 0x05, 0xa5,
++					   0x02, 0xac, 0x00};
++	static const u8 enable_buff[7] = {0x00, 0x00, 0x05, 0xa5,
++					  0x03, 0xad, 0x00};
++	struct goodix_ts_core *cd = dev_get_drvdata(dev);
++	unsigned int value = 0;
++	int ret;
++
++	if (!buf || !count)
++		return -EINVAL;
++	if (kstrtouint(buf, 0, &value)) {
++		ts_err("failed create convert when write intr2_enable_node");
++		return -EINVAL;
++	}
++	if (value == 1) {
++		ret = goodix_meizu_cmd(cd, enable_buff, 7);
++		cd->meizu_intr2_enabled = true;
++	} else if (value == 0) {
++		ret = goodix_meizu_cmd(cd, disable_buff, 7);
++		cd->meizu_intr2_enabled = false;
++	} else {
++		return count;
++	}
++	if (ret < 0) {
++		ts_err("failed write command intr2 enable/disable");
++		return -EINVAL;
++	}
++	msleep(GOODIX_MEIZU_CMD_DELAY_MS);
++	return count;
++}
++
++/* screen orientation: 0/1/3 = normal, 10/11/13 = close, rest = no-op. */
++static ssize_t goodix_ts_screen_mode_node_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count)
++{
++	static const u8 vertical[8] = {0x00, 0x00, 0x06, 0x18,
++				      0x1c, 0x40, 0x7a, 0x00};
++	static const u8 left[8] = {0x00, 0x00, 0x06, 0x18,
++				   0x9c, 0x00, 0xba, 0x00};
++	static const u8 right[8] = {0x00, 0x00, 0x06, 0x18,
++				    0x5c, 0x00, 0x7a, 0x00};
++	static const u8 vertical_close[8] = {0x00, 0x00, 0x06, 0x18,
++					     0x1c, 0x00, 0x3a, 0x00};
++	struct goodix_ts_core *cd = dev_get_drvdata(dev);
++	const u8 *cmd = NULL;
++	const char *tag = NULL;
++	unsigned int value = 0;
++
++	if (!buf || !count)
++		return -EINVAL;
++	if (kstrtouint(buf, 0, &value)) {
++		ts_err("failed create convert when write screen_mode_node");
++		return -EINVAL;
++	}
++	switch (value) {
++	case 0:
++		cmd = vertical; tag = "Vertical_screen_buff"; break;
++	case 1:
++		cmd = left; tag = "Horizontal_screen_left_buff"; break;
++	case 3:
++		cmd = right; tag = "Horizontal_screen_right_buff"; break;
++	case 10:
++		cmd = vertical_close; tag = "Vertical_screen_close_buff"; break;
++	case 11:
++		cmd = right; tag = "Horizontal_screen_left_close_buff"; break;
++	case 13:
++		cmd = left; tag = "Horizontal_screen_right_close_buff"; break;
++	default:
++		return count;
++	}
++	if (goodix_meizu_cmd(cd, cmd, 8) < 0) {
++		ts_err("failed write command %s", tag);
++		return -EINVAL;
++	}
++	ts_info("%s", tag);
++	return count;
++}
++
++static ssize_t goodix_ts_screen_game_mode_node_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count)
++{
++	static const u8 game_vertical[8] = {0x00, 0x00, 0x06, 0x17,
++					    0x1c, 0x40, 0x79, 0x00};
++	static const u8 game_left[8] = {0x00, 0x00, 0x06, 0x17,
++					0x9c, 0x00, 0xb9, 0x00};
++	static const u8 game_right[8] = {0x00, 0x00, 0x06, 0x17,
++					 0x5c, 0x00, 0x79, 0x00};
++	static const u8 game_vertical_close[8] = {0x00, 0x00, 0x06, 0x17,
++						  0x1c, 0x00, 0x39, 0x00};
++	struct goodix_ts_core *cd = dev_get_drvdata(dev);
++	const u8 *cmd = NULL;
++	const char *tag = NULL;
++	unsigned int value = 0;
++
++	if (!buf || !count)
++		return -EINVAL;
++	if (kstrtouint(buf, 0, &value)) {
++		ts_err("failed create convert when write screen_mode_node");
++		return -EINVAL;
++	}
++	switch (value) {
++	case 0:
++		cmd = game_vertical; tag = "Game_Vertical_screen_buff"; break;
++	case 1:
++		cmd = game_left; tag = "Game_Horizontal_screen_left_buff"; break;
++	case 3:
++		cmd = game_right; tag = "Game_Horizontal_screen_right_buff"; break;
++	case 10:
++		cmd = game_vertical_close;
++		tag = "Game_Vertical_screen_close_buff"; break;
++	case 11:
++		cmd = game_right;
++		tag = "Game_Horizontal_screen_left_close_buff"; break;
++	case 13:
++		cmd = game_left;
++		tag = "Game_Horizontal_screen_right_close_buff"; break;
++	default:
++		return count;
++	}
++	if (goodix_meizu_cmd(cd, cmd, 8) < 0) {
++		ts_err("failed write command %s", tag);
++		return -EINVAL;
++	}
++	ts_info("%s", tag);
++	return count;
++}
++
++static ssize_t goodix_prevent_mistake_touch_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count)
++{
++	static const u8 disable_buff[8] = {0x00, 0x00, 0x06, 0x70,
++					   0x00, 0x00, 0x77, 0x00};
++	static const u8 enable_buff[8] = {0x00, 0x00, 0x06, 0x70,
++					  0x01, 0x00, 0x76, 0x00};
++	struct goodix_ts_core *cd = dev_get_drvdata(dev);
++	unsigned int value = 0;
++	int ret;
++
++	if (!buf || !count)
++		return -EINVAL;
++	if (kstrtouint(buf, 0, &value)) {
++		ts_err("failed create convert when write game_mode_node");
++		return -EINVAL;
++	}
++	if (value == 1) {
++		ret = goodix_meizu_cmd(cd, enable_buff, 8);
++		ts_info("prevent_mistake_touch enable");
++	} else if (value == 0) {
++		ret = goodix_meizu_cmd(cd, disable_buff, 8);
++		ts_info("prevent_mistake_touch disable");
++	} else {
++		return count;
++	}
++	if (ret < 0) {
++		ts_err("failed write command prevent_mistake_touch");
++		return -EINVAL;
++	}
++	return count;
++}
++
++static ssize_t goodix_ts_charge_enable_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count)
++{
++	static const u8 usb_disable_buff[7] = {0x00, 0x00, 0x05, 0xaf,
++					       0x00, 0xb5, 0x00};
++	static const u8 usb_enable_buff[7] = {0x00, 0x00, 0x05, 0xaf,
++					      0x01, 0xb5, 0x00};
++	static const u8 wls_disable_buff[7] = {0x00, 0x00, 0x05, 0xc6,
++					       0x00, 0xcb, 0x00};
++	static const u8 wls_enable_buff[7] = {0x00, 0x00, 0x05, 0xc6,
++					      0x01, 0xcc, 0x00};
++	struct goodix_ts_core *cd = dev_get_drvdata(dev);
++	const u8 *cmd = NULL;
++	unsigned int value = 0;
++
++	if (!buf || !count)
++		return -EINVAL;
++	if (kstrtouint(buf, 0, &value)) {
++		ts_err("failed create convert when write charge_enable_node");
++		return -EINVAL;
++	}
++	switch (value) {
++	case 1:
++		cmd = usb_enable_buff;
++		ts_info("charge_enable set 1");
++		break;
++	case 0:
++		cmd = usb_disable_buff;
++		ts_info("charge_enable set 0");
++		break;
++	case 11:
++		cmd = wls_enable_buff;
++		ts_info("wirless_charge_enable set 1");
++		break;
++	case 10:
++		cmd = wls_disable_buff;
++		ts_info("wirless_charge_enable set 0");
++		break;
++	default:
++		return count;
++	}
++	if (goodix_meizu_cmd(cd, cmd, 7) < 0) {
++		ts_err("failed write command charge_enable");
++		return -EINVAL;
++	}
++	return count;
++}
++
++static ssize_t goodix_frame_rate_switch_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count)
++{
++	static const u8 f60[7] = {0x00, 0x00, 0x05, 0x9d, 0x00, 0xa2, 0x00};
++	static const u8 f120[7] = {0x00, 0x00, 0x05, 0x9d, 0x01, 0xa3, 0x00};
++	static const u8 f180[7] = {0x00, 0x00, 0x05, 0x9d, 0x02, 0xa4, 0x00};
++	static const u8 f240[7] = {0x00, 0x00, 0x05, 0x9d, 0x03, 0xa5, 0x00};
++	struct goodix_ts_core *cd = dev_get_drvdata(dev);
++	const u8 *cmd;
++	unsigned int value = 0;
++
++	if (!buf || !count)
++		return -EINVAL;
++	if (kstrtouint(buf, 0, &value)) {
++		ts_err("failed create convert when write frame_rate_node");
++		return -EINVAL;
++	}
++	switch (value) {
++	case 0: cmd = f60;  ts_info("Frame rate switch is 60hz");  break;
++	case 1: cmd = f120; ts_info("Frame rate switch is 120hz"); break;
++	case 2: cmd = f180; ts_info("Frame rate switch is 180hz"); break;
++	case 3: cmd = f240; ts_info("Frame rate switch is 240hz"); break;
++	default: return count;
++	}
++	cd->meizu_frame_rate = value;
++	if (goodix_meizu_cmd(cd, cmd, 7) < 0) {
++		ts_err("failed write command frame_rate");
++		return -EINVAL;
++	}
++	return count;
++}
++
++static ssize_t goodix_ts_gesture_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count)
++{
++	struct goodix_ts_core *cd = dev_get_drvdata(dev);
++	unsigned int value = 0;
++
++	if (!buf || !count)
++		return -EINVAL;
++	if (kstrtouint(buf, 0, &value)) {
++		ts_err("failed create convert when write gesture_info");
++		return -EINVAL;
++	}
++	if (value <= 3)
++		goodix_gesture_function(cd, value);
++	return count;
++}
++
++static ssize_t goodix_ts_report_port_distance_node_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count)
++{
++	struct goodix_ts_core *cd = dev_get_drvdata(dev);
++	unsigned int value = 0;
++	u8 data0, data1, checksum, buf_cmd[8] = {0x00, 0x00, 0x06, 0xc5,
++						 0x00, 0x00, 0x00, 0x00};
++	int ret;
++
++	if (!buf || !count)
++		return -EINVAL;
++	if (kstrtouint(buf, 0, &value)) {
++		ts_err("failed create convert when write report_port_distance_node");
++		return -EINVAL;
++	}
++	if (value >= 0x10000) {
++		ts_err("report_port_distance data Out of range ");
++		return count;
++	}
++	data0 = value & 0xff;
++	data1 = (value >> 8) & 0xff;
++	checksum = data0 + data1 + 0xb9;
++	buf_cmd[4] = data0;
++	buf_cmd[5] = data1;
++	buf_cmd[6] = checksum & 0xff;
++	buf_cmd[7] = (checksum >> 8) & 0xff;
++	ret = goodix_meizu_cmd(cd, buf_cmd, 8);
++	if (ret < 0)
++		ts_info("failed to write report_port_distance_node");
++	else
++		ts_info("report_port_distance data0 = %x, data1 = %x, checksum0 = %x, checksum1 = %x",
++			data0, data1, buf_cmd[6], buf_cmd[7]);
++	return count;
++}
++
++static ssize_t goodix_sleep_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count)
++{
++	struct goodix_ts_core *cd = dev_get_drvdata(dev);
++	unsigned int value = 0;
++
++	if (!buf || !count)
++		return -EINVAL;
++	if (kstrtouint(buf, 0, &value)) {
++		ts_err("failed create convert when write sleep_cmd");
++		return -EINVAL;
++	}
++	if (!atomic_read(&cd->suspended)) {
++		ts_info("skip set sleep mode in resume state!");
++		return count;
++	}
++	if (!FOD_switch_enable && !Gesture_switch_enable) {
++		ts_err("gesture mode no set!");
++		return count;
++	}
++	if (value == 1) {
++		if (cd->meizu_sleep_state) {
++			ts_info("already enter suspend!");
++			return count;
++		}
++		cd->meizu_sleep_state = 1;
++		cd->hw_ops->irq_enable(cd, false);
++		irq_set_irq_wake(cd->irq, 0);
++		if (cd->hw_ops->suspend && cd->hw_ops->suspend(cd) < 0)
++			ts_err("failed to enter suspend mode");
++		ts_info("force suspend");
++	} else if (value == 0) {
++		if (cd->meizu_sleep_state) {
++			cd->hw_ops->irq_enable(cd, false);
++			irq_set_irq_wake(cd->irq, 0);
++		}
++		cd->meizu_sleep_state = 0;
++		if (cd->hw_ops->reset)
++			cd->hw_ops->reset(cd, 100);
++		if (!FOD_switch_enable) {
++			ts_info("enable gesture mode = 3");
++			goodix_gesture_function(cd, 3);
++		} else {
++			ts_info("enable gesture mode = 1");
++			goodix_gesture_function(cd, 1);
++		}
++		if (goodix_FOD_function(cd, 0) < 0)
++			ts_err("failed to disable FOD");
++		else
++			ts_info("FP intr2 disable");
++		cd->hw_ops->irq_enable(cd, true);
++		irq_set_irq_wake(cd->irq, 1);
++	}
++	return count;
++}
++
++static ssize_t goodix_power_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count)
++{
++	struct goodix_ts_core *cd = dev_get_drvdata(dev);
++	unsigned int value = 0;
++
++	if (!buf || !count)
++		return -EINVAL;
++	if (kstrtouint(buf, 0, &value)) {
++		ts_err("failed create convert when set goodix power");
++		return -EINVAL;
++	}
++	ts_info("enter, set goodix power %s", value ? "on" : "off");
++	if (value == 1) {
++		if (goodix_ts_power_on(cd) < 0) {
++			ts_err("failed power on");
++			return -EINVAL;
++		}
++	} else if (value == 0) {
++		if (goodix_ts_power_off(cd) < 0) {
++			ts_err("failed power off");
++			return -EINVAL;
++		}
++	}
++	return count;
++}
++
++static ssize_t mcu_fab_show(struct device *dev,
++		struct device_attribute *attr, char *buf)
++{
++	struct goodix_ts_core *cd = dev_get_drvdata(dev);
++	u8 fab = 0;
++	int ret;
++
++	ret = cd->hw_ops->read(cd, 0x1f314, &fab, 1);
++	if (ret < 0) {
++		ts_err("read mcu fab failed");
++		return 0;
++	}
++	ts_info("mcu fab:0x%02X", fab);
++	return snprintf(buf, PAGE_SIZE, "0x%02X", fab);
++}
++
++static ssize_t goodix_fod_report_store(struct device *dev,
++		struct device_attribute *attr, const char *buf, size_t count)
++{
++	static const u8 enable_buff[8] = {0x00, 0x00, 0x06, 0xa6,
++					  0x80, 0x10, 0x3c, 0x01};
++	static const u8 disable_buff[8] = {0x00, 0x00, 0x06, 0xa6,
++					   0x80, 0x10, 0x5c, 0x01};
++	struct goodix_ts_core *cd = dev_get_drvdata(dev);
++	unsigned int value = 0;
++	int ret;
++
++	if (!buf || !count)
++		return -EINVAL;
++	if (kstrtouint(buf, 0, &value)) {
++		ts_err("failed create convert when write fod_report_node");
++		return -EINVAL;
++	}
++	if (value == 1) {
++		ret = goodix_meizu_cmd(cd, enable_buff, 8);
++		if (ret < 0) {
++			ts_err("failed write command fp_enable_buff");
++			return -EINVAL;
++		}
++		msleep(GOODIX_MEIZU_CMD_DELAY_MS);
++		ts_info("fod_report enable");
++		FOD_switch_enable = 1;
++	} else if (value == 0) {
++		ret = goodix_meizu_cmd(cd, disable_buff, 8);
++		if (ret < 0) {
++			ts_err("failed write command fp_disable_buff");
++			return -EINVAL;
++		}
++		msleep(GOODIX_MEIZU_CMD_DELAY_MS);
++		ts_info("fod_report disable");
++		FOD_switch_enable = 0;
++	}
++	return count;
++}
++
++static void goodix_ts_charge_work(struct work_struct *work)
++{
++	struct goodix_ts_core *cd = container_of(work, struct goodix_ts_core,
++						 meizu_charge_work);
++
++	ts_info("goodix_ts_charge_work start");
++	goodix_charge_function(cd, cd->meizu_charge_type);
++}
++
++static void goodix_ts_no_charge_work(struct work_struct *work)
++{
++	struct goodix_ts_core *cd = container_of(work, struct goodix_ts_core,
++						 meizu_no_charge_work);
++
++	ts_info("goodix_ts_no_charge_work start");
++	goodix_charge_function(cd, cd->meizu_charge_type);
++}
++
++static void goodix_fod_down_work(struct work_struct *work)
++{
++	struct goodix_ts_core *cd = container_of(work, struct goodix_ts_core,
++						 meizu_fod_down_work.work);
++	static const u8 fod_enable_buff[8] = {0x00, 0x00, 0x06, 0xa6,
++					      0x00, 0x40, 0x0c, 0x01};
++	int ret;
++
++	ret = goodix_meizu_cmd(cd, fod_enable_buff, 8);
++	if (ret < 0) {
++		ts_err("failed write command FOD_enable_buff");
++		return;
++	}
++	ts_info("enable GIO4");
++	msleep(GOODIX_MEIZU_CMD_DELAY_MS);
++	ts_info("FOD function enable,FOD_DOWN_DELAY_MS = %d", 1000);
++}
++
++static void goodix_fod_state_work(struct work_struct *work)
++{
++	struct goodix_ts_core *cd = container_of(work, struct goodix_ts_core,
++						 meizu_fod_state_work.work);
++	static const u8 fod_disable_buff[8] = {0x00, 0x00, 0x06, 0xa6,
++					       0x00, 0x60, 0x2c, 0x01};
++
++	mz_gesture_report(cd->input_dev, 0x272, 0);
++	ts_info("Force report goodix FOD UP after %d ms.", 3000);
++	cd->meizu_fod_lp_last_status = false;
++	cd->meizu_fod_nor_last_status = false;
++	if (!cd->meizu_fod_status)
++		return;
++	if (goodix_meizu_cmd(cd, fod_disable_buff, 8) < 0) {
++		ts_err("failed write command FOD_disable_buff");
++		return;
++	}
++	ts_info("disable GIO4");
++	msleep(GOODIX_MEIZU_CMD_DELAY_MS);
++	ts_info("FOD function disable");
++	schedule_delayed_work(&cd->meizu_fod_state_work, msecs_to_jiffies(750));
++}
++
++static int mz_mpower_noti_callback(struct notifier_block *nb,
++				   unsigned long action, void *data)
++{
++	struct goodix_ts_core *cd = container_of(nb, struct goodix_ts_core,
++						 meizu_mpower_notifier);
++
++	if (cd->init_stage < CORE_INIT_STAGE2)
++		return 0;
++	ts_info("notify event type 0x%lx", action);
++	switch (action) {
++	case 0:
++		ts_info("IN USB_CHARGER MODE");
++		cd->meizu_charge_type = 1;
++		schedule_work(&cd->meizu_charge_work);
++		break;
++	case 1:
++		ts_info("NOT IN USB_CHARGER MODE");
++		cd->meizu_charge_type = 10;
++		schedule_work(&cd->meizu_no_charge_work);
++		break;
++	case 2:
++		ts_info("IN WIRELESS_CHARGER MODE");
++		cd->meizu_charge_type = 2;
++		schedule_work(&cd->meizu_charge_work);
++		break;
++	case 3:
++		ts_info("NOT IN WIRELESS_CHARGER MODE");
++		cd->meizu_charge_type = 20;
++		schedule_work(&cd->meizu_no_charge_work);
++		break;
++	default:
++		ts_info("ERROR");
++		break;
++	}
++	return 0;
++}
++
++static int goodix_meizu_ext_init(struct goodix_ts_core *cd)
++{
++	int ret;
++
++	INIT_WORK(&cd->meizu_charge_work, goodix_ts_charge_work);
++	INIT_WORK(&cd->meizu_no_charge_work, goodix_ts_no_charge_work);
++	INIT_DELAYED_WORK(&cd->meizu_fod_state_work, goodix_fod_state_work);
++	INIT_DELAYED_WORK(&cd->meizu_fod_down_work, goodix_fod_down_work);
++	cd->meizu_mpower_notifier.notifier_call = mz_mpower_noti_callback;
++	ret = register_mpower_notifier(&cd->meizu_mpower_notifier);
++	if (ret)
++		ts_err("failed register mpower notifier:%d", ret);
++	return ret;
++}
++
++static void goodix_meizu_ext_exit(struct goodix_ts_core *cd)
++{
++	unregister_mpower_notifier(&cd->meizu_mpower_notifier);
++	cancel_work_sync(&cd->meizu_charge_work);
++	cancel_work_sync(&cd->meizu_no_charge_work);
++	cancel_delayed_work_sync(&cd->meizu_fod_state_work);
++	cancel_delayed_work_sync(&cd->meizu_fod_down_work);
++}
++
+ /* show driver infomation */
+ static ssize_t driver_info_show(struct device *dev,
+ 		struct device_attribute *attr, char *buf)
+@@ -973,6 +1659,28 @@
+ static DEVICE_ATTR(debug_log, 0664,
+ 		goodix_ts_debug_log_show, goodix_ts_debug_log_store);
+ 
++/* Meizu sysfs nodes (names from the stock .data attribute table). */
++static DEVICE_ATTR(intr2_test_node, 0220, NULL, goodix_ts_intr2_store);
++static DEVICE_ATTR(goodix_ts_FOD_node, 0220, NULL, goodix_ts_FOD_store);
++static DEVICE_ATTR(game_mode_node, 0220, NULL, goodix_ts_game_mode_store);
++static DEVICE_ATTR(intr2_enable_node, 0220, NULL, goodix_ts_intr2_enable_store);
++static DEVICE_ATTR(screen_mode_node, 0220, NULL,
++		goodix_ts_screen_mode_node_store);
++static DEVICE_ATTR(screen_game_mode_node, 0220, NULL,
++		goodix_ts_screen_game_mode_node_store);
++static DEVICE_ATTR(frame_rate_node, 0220, NULL, goodix_frame_rate_switch_store);
++static DEVICE_ATTR(charge_enable_node, 0220, NULL,
++		goodix_ts_charge_enable_store);
++static DEVICE_ATTR(prevent_mistake_touch, 0220, NULL,
++		goodix_prevent_mistake_touch_store);
++static DEVICE_ATTR(report_port_distance_node, 0220, NULL,
++		goodix_ts_report_port_distance_node_store);
++static DEVICE_ATTR(gesture_info, 0220, NULL, goodix_ts_gesture_store);
++static DEVICE_ATTR(fod_report, 0220, NULL, goodix_fod_report_store);
++static DEVICE_ATTR(goodix_sleep, 0220, NULL, goodix_sleep_store);
++static DEVICE_ATTR(goodix_power, 0220, NULL, goodix_power_store);
++static DEVICE_ATTR(get_mcu_fab, 0440, mcu_fab_show, NULL);
++
+ static struct attribute *sysfs_attrs[] = {
+ 	&dev_attr_driver_info.attr,
+ 	&dev_attr_chip_info.attr,
+@@ -983,6 +1691,21 @@
+ 	&dev_attr_irq_info.attr,
+ 	&dev_attr_esd_info.attr,
+ 	&dev_attr_debug_log.attr,
++	&dev_attr_intr2_test_node.attr,
++	&dev_attr_goodix_ts_FOD_node.attr,
++	&dev_attr_game_mode_node.attr,
++	&dev_attr_intr2_enable_node.attr,
++	&dev_attr_screen_mode_node.attr,
++	&dev_attr_screen_game_mode_node.attr,
++	&dev_attr_frame_rate_node.attr,
++	&dev_attr_charge_enable_node.attr,
++	&dev_attr_prevent_mistake_touch.attr,
++	&dev_attr_report_port_distance_node.attr,
++	&dev_attr_gesture_info.attr,
++	&dev_attr_fod_report.attr,
++	&dev_attr_goodix_sleep.attr,
++	&dev_attr_goodix_power.attr,
++	&dev_attr_get_mcu_fab.attr,
+ 	NULL,
+ };
+ 
+@@ -999,12 +1722,14 @@
+ 		ts_err("failed create core sysfs group");
+ 		return ret;
+ 	}
++	goodix_meizu_ext_init(core_data);
+ 
+ 	return ret;
+ }
+ 
+ static void goodix_ts_sysfs_exit(struct goodix_ts_core *core_data)
+ {
++	goodix_meizu_ext_exit(core_data);
+ 	sysfs_remove_group(&core_data->pdev->dev.kobj, &sysfs_group);
+ }
+ 
+@@ -1431,7 +2156,7 @@
+  * @data: pointer to touch core data
+  * return: 0 ok, <0 failed
+  */
+-static irqreturn_t goodix_ts_threadirq_func(int irq, void *data)
++static noinline irqreturn_t goodix_ts_threadirq_func(int irq, void *data)
+ {
+ 	struct goodix_ts_core *core_data = data;
+ 	struct goodix_ts_hw_ops *hw_ops = core_data->hw_ops;
+@@ -1939,7 +2664,7 @@
+  * goodix_ts_suspend - Touchscreen suspend function
+  * Called by PM/FB/EARLYSUSPEN module to put the device to  sleep
+  */
+-static int goodix_ts_suspend(struct goodix_ts_core *core_data)
++static int __goodix_ts_suspend(struct goodix_ts_core *core_data)
+ {
+ 	struct goodix_ext_module *ext_module, *next;
+ 	struct goodix_ts_hw_ops *hw_ops = core_data->hw_ops;
+@@ -2016,7 +2741,7 @@
+  * goodix_ts_resume - Touchscreen resume function
+  * Called by PM/FB/EARLYSUSPEN module to wakeup device
+  */
+-static int goodix_ts_resume(struct goodix_ts_core *core_data)
++static int __goodix_ts_resume(struct goodix_ts_core *core_data)
+ {
+ 	struct goodix_ext_module *ext_module, *next;
+ 	struct goodix_ts_hw_ops *hw_ops = core_data->hw_ops;
+@@ -2099,12 +2824,12 @@
+ 	switch (notification->notif_type) {
+ 	case DRM_PANEL_EVENT_UNBLANK:
+ 		if (!notification->notif_data.early_trigger)
+-			goodix_ts_resume(core_data);
++			__goodix_ts_resume(core_data);
+ 		break;
+ 
+ 	case DRM_PANEL_EVENT_BLANK:
+ 		if (notification->notif_data.early_trigger)
+-			goodix_ts_suspend(core_data);
++			__goodix_ts_suspend(core_data);
+ 		break;
+ 
+ 	case DRM_PANEL_EVENT_BLANK_LP:
+@@ -2144,9 +2869,9 @@
+ 			int *blank = fb_event->data;
+ 
+ 			if (*blank == FB_BLANK_UNBLANK)
+-				goodix_ts_resume(core_data);
++				__goodix_ts_resume(core_data);
+ 			else if (*blank == FB_BLANK_POWERDOWN)
+-				goodix_ts_suspend(core_data);
++				__goodix_ts_suspend(core_data);
+ 		}
+ 	}
+ 
+@@ -2166,7 +2891,7 @@
+ 	struct goodix_ts_core *core_data =
+ 		dev_get_drvdata(dev);
+ 
+-	return goodix_ts_suspend(core_data);
++	return __goodix_ts_suspend(core_data);
+ }
+ /**
+  * goodix_ts_pm_resume - PM resume function
+@@ -2177,7 +2902,7 @@
+ 	struct goodix_ts_core *core_data =
+ 		dev_get_drvdata(dev);
+ 
+-	return goodix_ts_resume(core_data);
++	return __goodix_ts_resume(core_data);
+ }
+ #endif
+ #endif
+@@ -2505,7 +3230,7 @@
+ 	if (!core_data || !core_data->ready)
+ 		return 0;
+ 
+-	return goodix_ts_suspend(core_data);
++	return __goodix_ts_suspend(core_data);
+ }
+ 
+ static int goodix_ts_resume_helper(void *data)
+@@ -2515,7 +3240,7 @@
+ 	if (!core_data || !core_data->ready)
+ 		return 0;
+ 
+-	return goodix_ts_resume(core_data);
++	return __goodix_ts_resume(core_data);
+ }
+ 
+ static int goodix_ts_enable_touch_irq(void *data, bool enable)
+diff -ruN a/goodix_ts/goodix_berlin_driver/goodix_ts_core.h b/goodix_ts/goodix_berlin_driver/goodix_ts_core.h
+--- a/goodix_ts/goodix_berlin_driver/goodix_ts_core.h	2026-12-03 21:16:58.430000000 -0800
++++ b/goodix_ts/goodix_berlin_driver/goodix_ts_core.h	2026-12-04 01:15:19.630000000 -0800
+@@ -549,6 +549,26 @@
+ 	struct mutex tui_transition_lock;
+ 
+ 	struct goodix_m2481_state m2481;
++
++	/*
++	 * Meizu Flyme 12.6.0 stock-parity state.  The vendor goodix_ts.ko
++	 * carries FOD / off-screen gesture / charge / report-rate sysfs and
++	 * mpower-notifier state on top of the QTI core; these fields hold it.
++	 */
++	struct work_struct meizu_charge_work;
++	struct work_struct meizu_no_charge_work;
++	struct delayed_work meizu_fod_state_work;
++	struct delayed_work meizu_fod_down_work;
++	struct notifier_block meizu_mpower_notifier;
++	int meizu_charge_type;
++	int meizu_frame_rate;
++	int meizu_sleep_state;
++	bool meizu_intr2_enabled;
++	bool meizu_prevent_mistake_touch;
++	bool meizu_fod_report;
++	bool meizu_fod_status;
++	bool meizu_fod_lp_last_status;
++	bool meizu_fod_nor_last_status;
+ };
+ 
+ /* external module structures */

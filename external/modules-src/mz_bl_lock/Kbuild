@@ -1,0 +1,13 @@
+obj-m := mz_bl_lock.o
+
+# UBSAN stays at the kernel default (CONFIG_UBSAN=y + CONFIG_UBSAN_TRAP=y in
+# 01-evidence/m2461_stock.config).  With UBSAN_TRAP the bounds checks become
+# inline `brk #1` and never an __ubsan_handle_* import.
+#
+# The ROM body of mz_bl_lock contains no `brk #1`: the only indexed access is
+# `buffer[i]` inside a loop whose guard already proves i < sizeof(buffer), so
+# clang removes the (inserted) bounds check during optimisation.  Nothing has
+# to be de-instrumented here -- do NOT turn UBSAN off to influence imports.
+UBSAN_SANITIZE_mz_bl_lock.o := y
+
+# KASAN is inherited unchanged; the ROM body contains no MTE/KASAN checks.

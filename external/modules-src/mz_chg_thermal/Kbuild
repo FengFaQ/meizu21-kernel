@@ -1,0 +1,11 @@
+obj-m := mz_chg_thermal.o
+
+# No per-file flags are needed:
+#  - the ROM log tag "BATTERY_CHG [mz_chg_thermal.c ...]" is a literal inside
+#    the format strings (no __FILE__ use), and the module has no __bug_table,
+#    so -ffile-prefix-map is irrelevant;
+#  - the ROM body contains no UBSAN trap (no array indexing), so the kernel
+#    default sanitizer settings are already correct;
+#  - mz_chg_discharging_vote() comes from mz_chg_interface.ko; the build is
+#    linked with KBUILD_EXTRA_SYMBOLS pointing at an ABI-exact local provider
+#    (see 07-verify/REBUILD-mz_chg_thermal.md §4).

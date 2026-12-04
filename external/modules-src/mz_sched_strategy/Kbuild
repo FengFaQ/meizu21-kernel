@@ -1,0 +1,3 @@
+ccflags-y += -I$(srctree)/drivers/android -I$(src)
+obj-m := mz_sched_strategy.o
+mz_sched_strategy-y := binder_sched.o binder_sched_vip.o

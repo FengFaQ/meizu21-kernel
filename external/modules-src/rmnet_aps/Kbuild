@@ -1,0 +1,20 @@
+#
+# rmnet_aps -- Apps prioritisation service (datarmnet-ext/aps)
+#
+# Rebuilt for M2461 (SM8650, 6.1.25).  The C sources are the vendor
+# *obfuscated* datarmnet-ext/aps drop, which is what the ROM .ko was built
+# from (its DATARMNET* symbol names, .modinfo, import CRCs, rodata string
+# pool and 24/26 function bodies reproduce bit-for-bit from it).
+#
+obj-m += rmnet_aps.o
+
+# ROM was compiled from a relative source path; reproduce __FILE__ exactly.
+ccflags-y := -I$(src)/include \
+             -ffile-prefix-map=$(src)=../vendor/qcom/opensource/datarmnet-ext/aps \
+             $(call cc-option,-Wno-misleading-indentation)
+
+# Android.bp / define_aps.bzl lists genl before main, so the ROM .text starts
+# with the two rmnet_aps_genl.c functions.  Keep that order.
+rmnet_aps-y := \
+	rmnet_aps_genl.o \
+	rmnet_aps_main.o

@@ -1,0 +1,1 @@
+obj-m := mz_mm_vip.o

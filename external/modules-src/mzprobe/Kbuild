@@ -1,0 +1,23 @@
+obj-m := mzprobe.o
+
+# UBSAN is intentionally left ON for this module.
+#
+# The task's working assumption was "vendor UBSAN is off because none of the 304
+# vendor modules imports __ubsan_handle_*".  That inference is invalid for this
+# kernel: 01-evidence/m2461_stock.config has CONFIG_UBSAN_TRAP=y, so UBSAN
+# bounds checks are emitted as inline `brk #1` traps with NO handler imports.
+#
+# Direct evidence in the ROM image: mzprobe_lookup_function carries the exact
+# dynamic-bounds check + `brk #1` at .text 0x150-0x15c / 0x24c.  With UBSAN off
+# this function is 392 bytes; with UBSAN on it is 424 bytes = ROM's size, and
+# the instruction stream matches instruction-for-instruction.
+# See 07-verify/NOSOURCE-BACKLOG.md §5.3.
+UBSAN_SANITIZE_mzprobe.o := y
+
+# KASAN stays off: the ROM imports no kasan helpers (all 9 imports accounted for).
+KASAN_SANITIZE_mzprobe.o := n
+
+# If one really wants the old "UBSAN off" assumption instead, use:
+#   UBSAN_SANITIZE_mzprobe.o := n
+# It still passes modpost and gives identical export CRCs / imports, but
+# mzprobe_lookup_function becomes 392 bytes instead of the ROM's 424.

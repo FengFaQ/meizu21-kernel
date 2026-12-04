@@ -1,0 +1,13 @@
+obj-m := mz_mbattery_logger.o
+
+# UBSAN stays at the kernel default (CONFIG_UBSAN=y + CONFIG_UBSAN_TRAP=y +
+# CONFIG_UBSAN_BOUNDS/ARRAY_BOUNDS/LOCAL_BOUNDS=y in the ROM IKCONFIG): the
+# indexed accesses in mz_mbattery_logger_update_plug_in_status() become inline
+# `brk` traps (0x5512 for the read, #1 for the write), never an
+# __ubsan_handle_* import -- exactly like the ROM.
+UBSAN_SANITIZE_mz_mbattery_logger.o := y
+
+# The ROM log prefix contains "mz_mbattery_logger.c" (i.e. __FILE__ without a
+# directory).  An out-of-tree M= build would otherwise record the absolute
+# build path, so map the source directory away.  Codegen is unaffected.
+ccflags-y += -ffile-prefix-map=$(src)/=

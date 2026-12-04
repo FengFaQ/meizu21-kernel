@@ -1,0 +1,2 @@
+obj-m := mz_info.o
+mz_info-y := mz_info_main.o star_unit_info.o

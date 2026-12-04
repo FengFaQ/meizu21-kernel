@@ -1,0 +1,10 @@
+# cdsp-loader: out-of-tree module build for the Meizu 21 (SM8650) tree.
+#
+# Source provenance:
+#   https://github.com/meizu-8650-kernel/vendor_qcom_opensource_dsp-kernel
+#   branch seventeen, commit 2045e629af9263fe6161046553525d83eef8532a
+#   file dsp/cdsp-loader.c (304 lines, sha256 0557ed7c...)
+#
+# The vendor Kbuild member "cdsp-loader-y := dsp/cdsp-loader.o" is reduced
+# to this directory's single translation unit.  No source-level change.
+obj-m := cdsp-loader.o

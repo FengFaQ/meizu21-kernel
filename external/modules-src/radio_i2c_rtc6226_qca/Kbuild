@@ -1,0 +1,23 @@
+# radio_i2c_rtc6226_qca: out-of-tree rebuild of the ROM vendor_dlkm module
+# (Meizu 21 M2461 / SM8650 / kernel 6.1.25-android14-11).
+#
+# Source: Qualcomm bt-kernel, rtc6226/ driver
+#   radio-rtc6226-i2c.c + radio-rtc6226-common.c (+ radio-rtc6226.h, Kconfig),
+#   obtained verbatim from the OnePlus SM8650 modules mirror
+#   https://github.com/C1014/android_kernel_oneplus_sm8650-modules
+#   branch 16.2 @ b2b6a7fcfef2d0a12d731858e6979fb380dec235
+#   (upstream project: clo/la/platform/vendor/qcom-opensource/bt-kernel).
+#   No source edits.
+#
+# Link order must be common.o first, then i2c.o.  The ROM .text starts with
+# rtc6226_q_event / rtc6226_set_freq / ... (radio-rtc6226-common.o) followed by
+# rtc6226_get_register / ... (radio-rtc6226-i2c.o).  The 16.2 mirror Makefile
+# lists the two objects the other way round, which preserves every function
+# body but reverses .text/.rodata layout (build 2026-11-25: 53/53 funcs
+# byte-identical yet 19,358 .text bytes differed solely by placement).
+obj-m := radio-i2c-rtc6226-qca.o
+radio-i2c-rtc6226-qca-objs := radio-rtc6226-common.o radio-rtc6226-i2c.o
+
+# Header lives next to the .c files; no external vendor include needed
+# (bt-kernel's include/btpower.h is not used by the rtc6226 driver).
+ccflags-y += -I$(src)

@@ -1,0 +1,10 @@
+obj-m := mz_thermal_dcvs.o
+
+# ROM .text contains two UBSAN array-bounds traps (brk, CONFIG_UBSAN_TRAP=y)
+# in proc_thermal_dcvs_dump_read; keep the sanitizer on like the ROM build.
+UBSAN_SANITIZE_mz_thermal_dcvs.o := y
+
+# sysctl_sched_boost comes from sched-walt.ko (ROM .modinfo depends=sched-walt).
+# Our in-tree sched-walt.ko does not export it (provider gap, see the rebuild
+# report), so the build is linked with KBUILD_EXTRA_SYMBOLS pointing at a
+# one-line symvers derived from the ROM sched-walt.ko __kcrctab (0xad24f076).

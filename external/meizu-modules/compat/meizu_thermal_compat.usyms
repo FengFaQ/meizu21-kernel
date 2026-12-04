@@ -1,0 +1,17 @@
+__class_create
+__stack_chk_fail
+__this_module
+class_destroy
+device_create
+device_create_file
+device_remove_file
+device_unregister
+memcpy
+mutex_lock
+mutex_unlock
+strim
+sysfs_emit
+thermal_cooling_device_register
+thermal_cooling_device_unregister
+thermal_zone_get_temp
+thermal_zone_get_zone_by_name

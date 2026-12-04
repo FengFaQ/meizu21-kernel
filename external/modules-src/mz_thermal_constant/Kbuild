@@ -1,0 +1,2 @@
+obj-m := mz_thermal_constant.o
+ccflags-y += -D__KERNEL__ -DCONFIG_ARM64

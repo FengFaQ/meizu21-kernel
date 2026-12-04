@@ -1,0 +1,6 @@
+0x986f808c	rmnet_ctl_register_client	/work/rmnetctl/src/rmnet_ctl	EXPORT_SYMBOL	
+0xf18f9c1f	rmnet_ctl_unregister_client	/work/rmnetctl/src/rmnet_ctl	EXPORT_SYMBOL	
+0x5cb60086	rmnet_ctl_send_client	/work/rmnetctl/src/rmnet_ctl	EXPORT_SYMBOL	
+0xce3bfb6e	rmnet_ctl_log	/work/rmnetctl/src/rmnet_ctl	EXPORT_SYMBOL	
+0xed4bb0da	rmnet_ctl_if	/work/rmnetctl/src/rmnet_ctl	EXPORT_SYMBOL	
+0xb3c15579	rmnet_ctl_get_stats	/work/rmnetctl/src/rmnet_ctl	EXPORT_SYMBOL	

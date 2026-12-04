@@ -1,0 +1,9 @@
+# cnss_utils - Qualcomm CNSS utilities (vendor module, reproduced from ROM)
+#
+# The vendor source selects its public header through CONFIG_CNSS_OUT_OF_TREE:
+# in-tree builds include <net/cnss_utils.h>, out-of-tree builds include the
+# local "cnss_utils.h" from $(WLAN_PLATFORM_ROOT)/inc.  The reconstructed
+# kernel has no include/net/cnss_utils.h, so this module is built as the
+# vendor out-of-tree variant (same flag the ROM build used).
+obj-m := cnss_utils.o
+ccflags-y += -DCONFIG_CNSS_OUT_OF_TREE -I$(src)

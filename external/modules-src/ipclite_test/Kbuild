@@ -1,0 +1,10 @@
+obj-m := ipclite_test.o
+
+# Rebuilt from the Qualcomm synx-kernel test source found in the vendor tree
+# (/work/inc/synx_inc/test/ipclite_test.c).  The only local change is that the
+# two relative includes in ipclite_test.h now resolve inside this directory
+# (ipclite.h / ipclite_client.h shipped alongside) instead of ".."; no codegen
+# difference.  See 07-verify/REBUILD-ipclite_test.md.
+#
+# UBSAN/KASAN are left at the kernel defaults.  Do not disable instrumentation
+# to chase imports: the ROM body is the reference for both.

@@ -1,0 +1,12 @@
+obj-m := mz_hung_task_enh.o
+
+# UBSAN stays at the kernel default (CONFIG_UBSAN=y, CONFIG_UBSAN_TRAP=y,
+# CONFIG_UBSAN_BOUNDS/ARRAY_BOUNDS/LOCAL_BOUNDS=y in
+# 01-evidence/m2461_stock.config).  The ROM body carries exactly one UBSAN
+# trap: proc_dostring_whitelist() checks the index of a 2-D array access
+# (`whitetmplist[i]`, char[20][16]) with `cmp i, #0x15 ; b.hs ; brk #0x5512`
+# at ROM .text+0x2ec/0x32c.  That trap is reproduced by keeping UBSAN on --
+# do NOT turn it off to "clean up" imports.
+UBSAN_SANITIZE_mz_hung_task_enh.o := y
+
+# KASAN is inherited unchanged; the ROM body contains no MTE/KASAN checks.

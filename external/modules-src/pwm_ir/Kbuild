@@ -1,0 +1,8 @@
+obj-m := pwm_ir.o
+
+# Reconstructed from the ROM module vendor_dlkm/lib/modules/pwm_ir.ko.
+# The vendor built it out of tree against the stock 6.1.25 kernel
+# configuration (CFI_CLANG, PAC, stack protector, UBSAN bounds/trap, ...),
+# which is also /work/mz-6125/.config, so no extra flags are required.
+# mzprobe.ko provides mzprobe_lookup_function; pass its Module.symvers via
+# KBUILD_EXTRA_SYMBOLS so modpost records "depends=mzprobe".

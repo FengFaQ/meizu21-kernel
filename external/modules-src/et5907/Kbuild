@@ -1,0 +1,11 @@
+#
+# et5907 -- ETEK ET5907 7-channel LDO regulator (vendor_dlkm)
+#
+# Source: no public source exists (PUBLIC-SOURCE-ABSENT, 0/18 comparable
+# functions).  et5907.c is a function-by-function reconstruction from the
+# shipped vendor_dlkm/et5907.ko; see 07-verify/REBUILD-et5907.md.
+#
+# ROM: 42,072 B, sha256 61e2be8d16cfcc4c29437f9439131f976828fe4084f29899cf93e6284ab23528
+#      20 functions, 0 exports, 26 imports (26/26 CRC match against this tree)
+#
+obj-m := et5907.o

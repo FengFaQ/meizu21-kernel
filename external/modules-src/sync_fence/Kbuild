@@ -1,0 +1,21 @@
+obj-m := sync_fence.o
+
+sync_fence-y := sync_fence_main.o
+
+# The vendor build enables the public spec-sync API: without it
+# include/linux/soc/qcom/qcom_sync_file.h falls back to a static inline stub and
+# the module could not export spec_sync_wait_bind_array at all.
+ccflags-y += -DCONFIG_QCOM_SPEC_SYNC=1
+
+# KASAN is off for this module: the ROM imports no __asan_* helper at all
+# (no __asan_register_globals / __asan_loadN / __asan_storeN in __versions).
+KASAN_SANITIZE_sync_fence.o := n
+KASAN_SANITIZE_sync_fence_main.o := n
+
+# UBSAN stays on.  CONFIG_UBSAN_TRAP=y turns the checks into `brk #1` and the
+# check_copy_size() WARN into a __bug_table entry, so no __ubsan_handle_*
+# import appears even though the instrumentation is present.  The ROM carries
+# both (`brk #1` at .text 0xc14, __bug_table line 233 of thread_info.h reached
+# from .text 0x4a8), therefore UBSAN may NOT be switched off here.
+UBSAN_SANITIZE_sync_fence.o := y
+UBSAN_SANITIZE_sync_fence_main.o := y

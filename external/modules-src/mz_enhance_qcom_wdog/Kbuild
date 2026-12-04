@@ -1,0 +1,16 @@
+obj-m := mz_enhance_qcom_wdog.o
+
+# UBSAN stays at the kernel default (CONFIG_UBSAN=y + CONFIG_UBSAN_TRAP=y in
+# 01-evidence/m2461_stock.config): the ROM body contains exactly one UBSAN
+# trap, the array-bounds check on __per_cpu_offset[cpu] inside
+# per_cpu_ptr() -- `brk #0x5512` at .text+0x3dc.  Turning UBSAN off would
+# drop it (and shrink the function), so it must stay on.
+UBSAN_SANITIZE_mz_enhance_qcom_wdog.o := y
+
+# The ROM was compiled with __FILE__ ==
+#   "MZkernelLib/kversion-6.1/mz_stability/enhance_qcom_wdog/mz_enhance_qcom_wdog.c"
+# (it is the string referenced by the __bug_table entry of BUG_ON() in
+# update_irq_counter).  Building from <MZ_SRC_ROOT>/MZkernelLib/... with the
+# prefix mapped away reproduces that string byte for byte.
+MZ_SRC_ROOT ?= /work/mzqwd/src
+ccflags-y += -fmacro-prefix-map=$(MZ_SRC_ROOT)/=

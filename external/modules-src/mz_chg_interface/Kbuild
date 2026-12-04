@@ -1,0 +1,33 @@
+obj-m := mz_chg_interface.o
+
+# No per-file flags are needed:
+#  - the ROM log tag "BATTERY_CHG [mz_chg_interface.c ...]" is a literal inside
+#    the format strings (no __FILE__ use), and the module has no __bug_table;
+#  - UBSAN stays at the kernel default (CONFIG_UBSAN=y + CONFIG_UBSAN_TRAP=y):
+#    the ROM mz_chg_discharging_vote() body contains `brk #0x5512`, the inline
+#    bounds trap of `discharging_vote[voter]`.  Do not turn UBSAN off.
+#  - mz_sysfs_create_directory*()/mz_sysfs_destory_directory() come from
+#    meizu_sys.ko.  The build is linked with KBUILD_EXTRA_SYMBOLS pointing at
+#    our own reconstructed meizu_sys Module.symvers so the whole module set
+#    stays self-consistent (see 07-verify/REBUILD-mz_chg_interface.md §4).
+
+# --- build-shape notes (kept here so the .c stays free of comments that shift
+#     .debug_line; the compiled artifact must stay reproducible) -------------
+#
+# 1) mz_chg_discharging_vote() carries `noinline`.  The ROM's two same-TU
+#    callers (cmd_discharging_store / wired_level_store) reach it with a plain
+#    `bl`; a non-LTO clang inlines the 220 B body into cmd_discharging_store
+#    (+100 B).  noinline restores the ROM call structure.  It has no semantic
+#    effect and does not touch exports/CRC/kCFI.
+#    See 07-verify/REBUILD-mz_chg_interface.md §7.6 (removing it: 2,996/2,908 B).
+#
+# 2) wired_level_store() declares `static int hlos_discharging_state;`.
+#    LLVM GlobalOpt narrows it to a 1-byte bool (strb/ldrb) but keeps 4-byte
+#    alignment, which reproduces the ROM .bss hole at 0x28..0x2b (object sits
+#    at 0x2c, section size 45).  Do not "fix" it to bool.
+#
+# 3) mz_charger_attrs is a zero-length array (`struct mz_sysfs_attr[0]`):
+#    that is the ROM BTF's ARRAY type and why mz_charger.attrs_size is 0.
+#
+# 4) mz_charger_attrs' 3-byte hole and the "$d" placement above depend on
+#    declaration order; do not reorder file-scope objects.

@@ -1,0 +1,1 @@
+obj-m := mz_page_type_reclaim_opt.o

@@ -1,0 +1,52 @@
+--- a/external/modules-src/smartswap_zram/smartmain.c
++++ b/external/modules-src/smartswap_zram/smartmain.c
+@@ -272,6 +272,32 @@
+ 	memcg->android_oem_data1[0] = (unsigned long)hybs;
+ }
+ 
++/*
++ * smartswap_memcg_init - attach a zram instance to an existing memcg cache.
++ *
++ * The stock module exposes this helper (0x2f4 bytes in the vendor .ko) and
++ * uses it when a memcg is created after zram has already been initialised.
++ * The reconstructed alloc hook creates the cache lazily; keep this entry
++ * point so both call paths converge on the same state.
++ */
++void smartswap_memcg_init(struct zram *zram, struct mem_cgroup *memcg)
++{
++	memcg_hybs_t *hybs;
++
++	if (!memcg || !smartswap_cache)
++		return;
++
++	hybs = (memcg_hybs_t *)(unsigned long)memcg->android_oem_data1[0];
++	if (!hybs) {
++		hybs = smartswap_cache_alloc(memcg, false);
++		if (!hybs)
++			return;
++		memcg->android_oem_data1[0] = (unsigned long)hybs;
++	}
++	if (zram)
++		hybs->zram = zram;
++}
++
+ static void mem_cgroup_free_hook(void *data, struct mem_cgroup *memcg)
+ {
+ 	memcg_hybs_t *hybs;
+@@ -1549,6 +1575,8 @@
+ 	if (nid >= nr_cpu_ids)
+ 		return -EINVAL;
+ 	t = &swapd_ctx_g.tasks[nid];
++	if (t->swapd)
++		return 0;
+ 	init_waitqueue_head(&t->swapd_wait);
+ 	atomic_set(&t->swapd_wait_flag, 0);
+ 	task = kthread_create_on_node(swapd_thread, (void *)(long)nid, nid,
+@@ -2081,6 +2109,7 @@
+ 	register_trace_android_vh_tune_scan_type(tune_scan_type_hook, NULL);
+ 	register_trace_android_vh_smartzram_tune_swappiness(smartzram_tune_swappiness_hook, NULL);
+ 	register_trace_android_vh_show_mem(android_vh_eswap_show_mem, NULL);
++	swapd_notifier_nb.notifier_call = mem_hotplug_swapd_notifier;
+ 	register_memory_notifier(&swapd_notifier_nb);
+ 	return 0;
+ }

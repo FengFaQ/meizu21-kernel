@@ -1,0 +1,1 @@
+obj-m := mz_thermal_boost.o

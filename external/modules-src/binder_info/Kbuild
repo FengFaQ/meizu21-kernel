@@ -1,0 +1,11 @@
+obj-m := binder_info.o
+
+# binder_internal.h (struct binder_proc / struct binder_alloc) lives in the
+# kernel's drivers/android directory and is not installed into include/.
+ccflags-y += -I$(srctree)/drivers/android
+
+# Sanitizers follow the kernel configuration (CONFIG_UBSAN=y +
+# CONFIG_UBSAN_TRAP=y, KASAN on).  The ROM body has no __ubsan_handle_*
+# import and no `brk #1`, and neither has this source: do not disable them
+# to shape the import list.
+UBSAN_SANITIZE_binder_info.o := y

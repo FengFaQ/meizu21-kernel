@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config MEIZU_AI11BA
+	tristate "Meizu AI11BA dToF driver"
+	default m

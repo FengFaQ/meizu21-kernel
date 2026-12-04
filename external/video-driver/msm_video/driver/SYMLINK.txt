@@ -1,0 +1,5 @@
+This directory is a symlink in the original source tree.
+link path : video-driver/msm_video/driver
+target    : ../driver/
+The export filesystem (exFAT) cannot store symlinks; recreate
+it with `ln -s` on a POSIX filesystem (see _archive-links/).

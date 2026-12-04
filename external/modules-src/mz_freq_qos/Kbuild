@@ -1,0 +1,5 @@
+obj-m := mz_freq_qos.o
+
+# ROM evidence: the vendor module carries no UBSAN trap (single brk is kCFI).
+UBSAN_SANITIZE_mz_freq_qos.o := n
+KASAN_SANITIZE_mz_freq_qos.o := n

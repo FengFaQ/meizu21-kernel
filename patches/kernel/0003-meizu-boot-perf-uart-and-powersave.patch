@@ -1,0 +1,60 @@
+--- a/drivers/tty/serial/qcom_geni_serial.c
++++ b/drivers/tty/serial/qcom_geni_serial.c
+@@ -485,6 +485,8 @@
+ 	qcom_geni_serial_poll_tx_done(uport);
+ }
+ 
++int get_uart_output_flag(void);
++
+ static void qcom_geni_serial_console_write(struct console *co, const char *s,
+ 			      unsigned int count)
+ {
+@@ -495,6 +497,9 @@
+ 	u32 geni_status;
+ 	u32 irq_en;
+ 
++	if (get_uart_output_flag())
++		return;
++
+ 	WARN_ON(co->index < 0 || co->index >= GENI_UART_CONS_PORTS);
+ 
+ 	port = get_port_from_line(co->index, true);
+@@ -1231,6 +1236,9 @@
+ {
+ 	struct earlycon_device *dev = con->data;
+ 
++	if (get_uart_output_flag())
++		return;
++
+ 	__qcom_geni_serial_console_write(&dev->port, s, n);
+ }
+ 
+@@ -1435,7 +1443,7 @@
+  * (flag = 1); verified from the movz/movk immediates at
+  * 0x881b9dc..0x881b9f0 (0x6964/0x6173/0x6c62/0x0a65).
+  */
+-static int uart_output_flag;
++static int uart_output_flag = 1;
+ 
+ /* ROM 0x9aa6b90 (60 B, .init.text) + __setup("msm_serial.console_enable=") */
+ static int __init msm_serial_console_setup(char *str)
+@@ -1605,7 +1613,7 @@
+ 	platform_set_drvdata(pdev, port);
+ 	port->handle_rx = console ? handle_rx_console : handle_rx_uart;
+ 
+-	if (!proc_create("uart_printk_control", 0644, NULL,
++	if (!proc_create("uart_printk", 0644, NULL,
+ 			 &proc_uart_printk_fops))
+ 		dev_err(uport->dev,
+ 			"uart_printk dynamic control point create failed\n");
+--- a/drivers/cpufreq/cpufreq_powersave.c
++++ b/drivers/cpufreq/cpufreq_powersave.c
+@@ -14,7 +14,7 @@
+ static void cpufreq_gov_powersave_limits(struct cpufreq_policy *policy)
+ {
+ 	pr_debug("setting to %u kHz\n", policy->min);
+-	__cpufreq_driver_target(policy, policy->min, CPUFREQ_RELATION_L);
++	__cpufreq_driver_target(policy, policy->min + 1000000, CPUFREQ_RELATION_L);
+ }
+ 
+ static struct cpufreq_governor cpufreq_gov_powersave = {

@@ -1,0 +1,2 @@
+obj-m := mzbp.o
+mzbp-y := mzbp_binary_format.o mzbp_logger.o mzbp_logger_mgr.o mzbp_memory_pool.o mzbp_singleton_instance.o

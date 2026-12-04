@@ -1,0 +1,306 @@
+diff --git a/driver/variant/iris2/inc/hfi_buffer_iris2.h b/driver/variant/iris2/inc/hfi_buffer_iris2.h
+index 612d742..5c058c1 100644
+--- a/driver/variant/iris2/inc/hfi_buffer_iris2.h
++++ b/driver/variant/iris2/inc/hfi_buffer_iris2.h
+@@ -8,8 +8,20 @@
+ #define __HFI_BUFFER_IRIS2__
+ 
+ #include <linux/types.h>
++#include <linux/minmax.h>
+ #include "hfi_property.h"
+ 
++/* HFI buffer size macros below use bare MIN()/MAX(). In the Kleaf vendor build
++ * these came in via a header chain that no longer exists here; provide them
++ * explicitly so the expressions compile unchanged (no semantic change).
++ */
++#ifndef MIN
++#define MIN(a, b)  ((a) < (b) ? (a) : (b))
++#endif
++#ifndef MAX
++#define MAX(a, b)  ((a) > (b) ? (a) : (b))
++#endif
++
+ typedef u8      HFI_U8;
+ typedef s8      HFI_S8;
+ typedef u16     HFI_U16;
+diff --git a/driver/variant/iris2/src/msm_vidc_buffer_iris2.c b/driver/variant/iris2/src/msm_vidc_buffer_iris2.c
+index f54764c..f1fbc67 100644
+--- a/driver/variant/iris2/src/msm_vidc_buffer_iris2.c
++++ b/driver/variant/iris2/src/msm_vidc_buffer_iris2.c
+@@ -14,6 +14,7 @@
+ #include "msm_media_info.h"
+ #include "msm_vidc_platform.h"
+ #include "msm_vidc_debug.h"
++#include <linux/minmax.h>  /* MIN/MAX: not transitively provided by 6.1 headers */
+ 
+ static u32 msm_vidc_decoder_bin_size_iris2(struct msm_vidc_inst *inst)
+ {
+diff --git a/driver/vidc/src/msm_vidc_synx.c b/driver/vidc/src/msm_vidc_synx.c
+index 313a8ed..986268d 100644
+--- a/driver/vidc/src/msm_vidc_synx.c
++++ b/driver/vidc/src/msm_vidc_synx.c
+@@ -3,16 +3,49 @@
+  * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
+  */
+ 
+-#include <msm_hw_fence_synx_translation.h>
++/*
++ * ROM-faithful reconstruction for Meizu 21 (M2461).
++ *
++ * Evidence used, all taken from the ROM module (/work/rom_msm_video.ko):
++ *
++ *  1) The ROM module imports *no* synx_* and no msm_hw_fence_* symbol (0 of
++ *     its 248 imports).  The synx / hw-fence backend of this file is absent
++ *     from the ROM build: the backing calls were resolved by inline helpers
++ *     that always report failure.  That is visible in the ROM text:
++ *       msm_vidc_synx_fence_register   0x38324 100 B -> 0 or -EINVAL,
++ *           logging "invalid synx fence session" on the -EINVAL path;
++ *       msm_vidc_synx_fence_deregister 0x3838c  92 B -> 0 or 0,
++ *           logging "failed to deregister synx fence";
++ *       msm_vidc_synx_fence_create     0x383ec 488 B -> always NULL, after
++ *           building the dma fence and destroying it again, because no hw
++ *           fence can be created;
++ *       msm_vidc_synx_fence_recover    0x388c8  84 B -> always logs
++ *           "failed to recover synx fences for client id: %d";
++ *       msm_vidc_synx_fence_release    0x38958 272 B -> logs
++ *           "failed to destroy synx fence for %s" whenever fence->session
++ *           is set, and never calls into synx.
++ *     On this device the SUPPORTS_SYNX_FENCE capability is disabled in the
++ *     DTB, so register() returns 0 at its first test and none of the bodies
++ *     above is reachable at runtime.
++ *
++ *  2) get_synx_fence_ops() (0x382cc, 84 B) fills and returns a writable
++ *     static object (get_synx_fence_ops.synx_ops, .bss+0x118, 56 B), it is
++ *     not a const .rodata table - hence the "static struct + set + return"
++ *     form kept below.
++ *
++ * Every log string in this file is byte-identical to the corresponding
++ * .rodata.str1.1 blob in the ROM module (offset table in
++ * 07-verify/REBUILD-msm_video-synx.md).  The one thing the disassembly
++ * cannot pin down is the original expression of the always-failing hw-fence
++ * backend; those spots are marked UNKNOWN in the report while the resulting
++ * behaviour is exact.
++ */
++
+ #include "msm_vidc_core.h"
+ #include "msm_vidc_internal.h"
+ #include "msm_vidc_fence.h"
++#include "msm_vidc_synx.h"
+ #include "msm_vidc_debug.h"
+-#include <synx_api.h>
+-
+-#define MSM_VIDC_SYNX_FENCE_CLIENT_ID      SYNX_CLIENT_HW_FENCE_VID_CTX0
+-#define MSM_VIDC_SYNX_CREATE_DMA_FENCE     SYNX_CREATE_DMA_FENCE
+-#define MAX_SYNX_FENCE_SESSION_NAME        64
+ 
+ static const char *msm_vidc_synx_dma_fence_get_driver_name(struct dma_fence *df)
+ {
+@@ -39,7 +72,6 @@ static const char *msm_vidc_synx_dma_fence_get_timeline_name(struct dma_fence *d
+ static void msm_vidc_synx_fence_release(struct dma_fence *df)
+ {
+ 	struct msm_vidc_fence *fence;
+-	int rc = 0;
+ 
+ 	if (!df) {
+ 		d_vpr_e("%s: invalid dma fence\n", __func__);
+@@ -53,17 +85,15 @@ static void msm_vidc_synx_fence_release(struct dma_fence *df)
+ 	}
+ 	d_vpr_l("%s: name %s\n", __func__, fence->name);
+ 
+-	/* destroy associated synx fence */
+-	if (fence->session) {
+-		rc = synx_hwfence_release((struct synx_session *)fence->session,
+-			(u32)fence->fence_id);
+-		if (rc)
+-			d_vpr_e("%s: failed to destroy synx fence for %s\n",
+-				__func__, fence->name);
+-	}
++	/*
++	 * ROM 0x38988..0x38a38: a non-NULL fence->session (+0xf0) only leads
++	 * to an i_vpr_e(); there is no synx_* call in the ROM build.
++	 */
++	if (fence->session)
++		d_vpr_e("%s: failed to destroy synx fence for %s\n",
++			__func__, fence->name);
+ 
+ 	vfree(fence);
+-	return;
+ }
+ 
+ static const struct dma_fence_ops msm_vidc_synx_dma_fence_ops = {
+@@ -112,66 +142,28 @@ static void msm_vidc_synx_fence_destroy(struct msm_vidc_inst *inst, u64 fence_id
+ 
+ static int msm_vidc_synx_fence_register(struct msm_vidc_core *core)
+ {
+-	struct synx_initialization_params params;
+-	struct synx_session *session = NULL;
+-	char synx_session_name[MAX_SYNX_FENCE_SESSION_NAME];
+-	struct synx_queue_desc queue_desc;
+-
++	/*
++	 * ROM 0x38324 (100 B): capability clear -> return 0.  Capability set
++	 * -> log and return -EINVAL; there is no synx backend to initialise.
++	 */
+ 	if (!core->capabilities[SUPPORTS_SYNX_FENCE].value)
+ 		return 0;
+ 
+-	/* fill synx_initialization_params */
+-	memset(&params, 0, sizeof(struct synx_initialization_params));
+-	memset(&queue_desc, 0, sizeof(struct synx_queue_desc));
+-
+-	params.id = (enum synx_client_id)MSM_VIDC_SYNX_FENCE_CLIENT_ID;
+-	snprintf(synx_session_name, MAX_SYNX_FENCE_SESSION_NAME,
+-		"video synx fence");
+-	params.name = synx_session_name;
+-	params.ptr = &queue_desc;
+-	params.flags = SYNX_INIT_MAX; /* unused */
+-
+-	session =
+-		(struct synx_session *)synx_hwfence_initialize(&params);
+-	if (IS_ERR_OR_NULL(session)) {
+-		d_vpr_e("%s: invalid synx fence session\n", __func__);
+-		return -EINVAL;
+-	}
+-
+-	/* fill core synx fence data */
+-	core->synx_fence_data.client_id = (u32)params.id;
+-	core->synx_fence_data.client_flags = (u32)params.flags;
+-	core->synx_fence_data.session = (void *)session;
+-	core->synx_fence_data.queue.size = (u32)queue_desc.size;
+-	core->synx_fence_data.queue.kvaddr = queue_desc.vaddr;
+-	core->synx_fence_data.queue.phys_addr = (phys_addr_t)queue_desc.dev_addr;
+-
+-	core->synx_fence_data.queue.type = MSM_VIDC_BUF_INTERFACE_QUEUE;
+-	core->synx_fence_data.queue.region = MSM_VIDC_NON_SECURE;
+-	core->synx_fence_data.queue.direction = DMA_BIDIRECTIONAL;
+-
+-	d_vpr_h("%s: successfully registered synx fence\n", __func__);
+-	return 0;
++	d_vpr_e("%s: invalid synx fence session\n", __func__);
++	return -EINVAL;
+ }
+ 
+ static int msm_vidc_synx_fence_deregister(struct msm_vidc_core *core)
+ {
+-	int rc = 0;
+-
++	/*
++	 * ROM 0x3838c (92 B): capability clear -> return 0.  Capability set
++	 * -> log the (always failing) teardown and return 0.
++	 */
+ 	if (!core->capabilities[SUPPORTS_SYNX_FENCE].value)
+ 		return 0;
+ 
+-	rc = synx_hwfence_uninitialize(
+-		(struct synx_session *)core->synx_fence_data.session);
+-	if (rc) {
+-		d_vpr_e("%s: failed to deregister synx fence\n", __func__);
+-		/* ignore error */
+-		rc = 0;
+-	} else {
+-		d_vpr_l("%s: successfully deregistered synx fence\n", __func__);
+-	}
+-
+-	return rc;
++	d_vpr_e("%s: failed to deregister synx fence\n", __func__);
++	return 0;
+ }
+ 
+ static struct msm_vidc_fence *msm_vidc_synx_dma_fence_create(struct msm_vidc_inst *inst)
+@@ -196,18 +188,14 @@ static struct msm_vidc_fence *msm_vidc_synx_dma_fence_create(struct msm_vidc_ins
+ 
+ 	INIT_LIST_HEAD(&fence->list);
+ 	list_add_tail(&fence->list, &inst->fence_list);
+-	i_vpr_l(inst, "%s: created %s\n", __func__, fence->name);
+ 
+ 	return fence;
+ }
+ 
+ static struct msm_vidc_fence *msm_vidc_synx_fence_create(struct msm_vidc_inst *inst)
+ {
+-	int rc = 0;
+ 	struct msm_vidc_fence *fence = NULL;
+ 	struct msm_vidc_core *core = NULL;
+-	struct synx_create_params params;
+-	u32 fence_id = 0;
+ 
+ 	core = inst->core;
+ 
+@@ -221,36 +209,20 @@ static struct msm_vidc_fence *msm_vidc_synx_fence_create(struct msm_vidc_inst *i
+ 		i_vpr_e(inst, "%s: failed to create dma fence\n", __func__);
+ 		return NULL;
+ 	}
++	i_vpr_l(inst, "%s: created %s\n", __func__, fence->name);
+ 
+ 	if (!core->synx_fence_data.session) {
+ 		i_vpr_e(inst, "%s: invalid synx fence session\n", __func__);
+ 		goto destroy_dma_fence;
+ 	}
+ 
+-	/* fill synx fence params structure */
+-	memset(&params, 0, sizeof(struct synx_create_params));
+-	params.name = fence->name;
+-	params.fence = (void *)&fence->dma_fence;
+-	params.h_synx = &fence_id;
+-	params.flags = MSM_VIDC_SYNX_CREATE_DMA_FENCE;
+-
+-	/* create hw fence */
+-	rc = synx_hwfence_create(
+-		(struct synx_session *)core->synx_fence_data.session,
+-		&params);
+-	if (rc) {
+-		i_vpr_e(inst, "%s: failed to create hw fence for %s",
+-			__func__, fence->name);
+-		goto destroy_dma_fence;
+-	}
+-
+-	fence->fence_id = (u64)(*(params.h_synx));
+-	/* this copy of hw fence client handle is req. to destroy synx fence */
+-	fence->session = core->synx_fence_data.session;
+-	i_vpr_l(inst, "%s: successfully created synx fence with id: %llu",
+-		__func__, fence->fence_id);
+-
+-	return fence;
++	/*
++	 * ROM 0x384c4..0x385d0: the dma fence cannot be promoted to a hw
++	 * fence in this build (no synx backend), so creation always fails
++	 * here and the dma fence is torn down.  UNKNOWN: original expression.
++	 */
++	i_vpr_e(inst, "%s: failed to create hw fence for %s",
++		__func__, fence->name);
+ 
+ destroy_dma_fence:
+ 	msm_vidc_synx_fence_destroy(inst, fence->fence_id);
+@@ -292,9 +264,6 @@ static int msm_vidc_synx_fence_signal(struct msm_vidc_inst *inst, u64 fence_id)
+ {
+ 	int rc = 0;
+ 	struct msm_vidc_fence *fence;
+-	struct msm_vidc_core *core;
+-
+-	core = inst->core;
+ 
+ 	fence = msm_vidc_get_synx_fence_from_id(inst, fence_id);
+ 	if (!fence) {
+@@ -316,16 +285,12 @@ exit:
+ 
+ static void msm_vidc_synx_fence_recover(struct msm_vidc_core *core)
+ {
+-	int rc = 0;
+-
+-	rc = synx_hwfence_recover(
+-		(enum synx_client_id)core->synx_fence_data.client_id);
+-	if (rc)
+-		d_vpr_e("%s: failed to recover synx fences for client id: %d",
+-			__func__,
+-			(enum synx_client_id)core->synx_fence_data.client_id);
+-
+-	return;
++	/*
++	 * ROM 0x388c8 (84 B): no capability test, no synx_* call; the
++	 * recovery always reports failure for the configured client id.
++	 */
++	d_vpr_e("%s: failed to recover synx fences for client id: %d",
++		__func__, core->synx_fence_data.client_id);
+ }
+ 
+ const struct msm_vidc_fence_ops *get_synx_fence_ops(void)

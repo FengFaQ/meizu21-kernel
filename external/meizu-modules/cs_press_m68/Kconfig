@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config MEIZU_CS_PRESS_M68
+	tristate "Meizu M68 pressure sensor driver"
+	default m

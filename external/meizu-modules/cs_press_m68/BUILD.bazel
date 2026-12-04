@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+load("//vendor/meizu/opensource/kernel-modules/build:module.bzl", "meizu_ddk_module")
+
+package(default_visibility = ["//visibility:public"])
+
+meizu_ddk_module(
+    name = "pineapple_gki_cs_press_m68",
+    out = "cs_press_m68.ko",
+    srcs = ["cs_press_m68.c"],
+)

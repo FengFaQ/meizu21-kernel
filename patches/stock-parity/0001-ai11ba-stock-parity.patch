@@ -1,0 +1,466 @@
+--- a/external/meizu-modules/ai11ba/ai11ba.c
++++ b/external/meizu-modules/ai11ba/ai11ba.c
+@@ -47,10 +47,15 @@
+ #define AI11BA_BATCH_MAX_MSGS (DTOF_BATCH_MAX_TRANSFERS * 2)
+ #define AI11BA_BATCH_WRITE_BYTES (1 + DTOF_BATCH_MAX_WORDS * 2)
+ 
++struct dtof_transfer_function;
++
+ struct ai11ba_device {
+ 	struct device *dev;
+ 	struct i2c_client *client;
+ 	struct gpio_desc *reset_gpiod;
++	int reset_gpio;
++	/* Stock-style I2C operation table (dtof_i2c_* family). */
++	const struct dtof_transfer_function *ops;
+ 	/* Serialize ioctl operations and reset sequences. */
+ 	struct mutex ioctl_lock;
+ 	struct miscdevice miscdev;
+@@ -330,6 +335,9 @@
+ 	return -EIO;
+ }
+ 
++static int write_reg_with_verify_unlock(struct ai11ba_device *dtof, u8 reg,
++					u16 value);
++
+ static void ai11ba_set_reset(struct ai11ba_device *dtof, bool high)
+ {
+ 	gpiod_set_raw_value_cansleep(dtof->reset_gpiod, high);
+@@ -354,13 +362,13 @@
+ 	i2c_lock_bus(dtof->client->adapter, I2C_LOCK_SEGMENT);
+ 	ai11ba_set_reset(dtof, true);
+ 
+-	ret = ai11ba_write_verify_locked(dtof, AI11BA_RESET_UNLOCK_REG,
+-					 AI11BA_RESET_UNLOCK_VALUE);
++	ret = write_reg_with_verify_unlock(dtof, AI11BA_RESET_UNLOCK_REG,
++					   AI11BA_RESET_UNLOCK_VALUE);
+ 	if (ret)
+ 		goto unlock;
+ 
+-	ret = ai11ba_write_verify_locked(dtof, AI11BA_RESET_CONFIG_REG,
+-					 AI11BA_RESET_CONFIG_VALUE);
++	ret = write_reg_with_verify_unlock(dtof, AI11BA_RESET_CONFIG_REG,
++					   AI11BA_RESET_CONFIG_VALUE);
+ 	if (ret)
+ 		goto unlock;
+ 
+@@ -376,6 +384,108 @@
+ 	return ret;
+ }
+ 
++/*
++ * Stock firmware exposes the transport through a dtof_i2c_* operation table.
++ * Keep the same entry points and semantics on top of the sanitized transport.
++ */
++struct dtof_transfer_function {
++	int (*write_word)(struct ai11ba_device *dtof, u8 reg, u16 value);
++	int (*write_word_unlock)(struct ai11ba_device *dtof, u8 reg, u16 value);
++	int (*write_block)(struct ai11ba_device *dtof, u8 reg, const u8 *data,
++			   u8 len);
++	int (*read_word)(struct ai11ba_device *dtof, u8 reg, u16 *value);
++	int (*read_word_unlock)(struct ai11ba_device *dtof, u8 reg, u16 *value);
++	int (*read_block)(struct ai11ba_device *dtof, u8 reg, u8 *data, u8 len);
++	int (*read_ram_burst)(struct ai11ba_device *dtof, u16 *data, u16 offset,
++			      u16 len);
++	int (*rw_batch)(struct ai11ba_device *dtof,
++			struct dtof_rw_reg_batch *batch);
++	int (*lock)(struct ai11ba_device *dtof);
++	int (*unlock)(struct ai11ba_device *dtof);
++};
++
++static int dtof_i2c_lock(struct ai11ba_device *dtof)
++{
++	i2c_lock_bus(dtof->client->adapter, I2C_LOCK_SEGMENT);
++	return 0;
++}
++
++static int dtof_i2c_unlock(struct ai11ba_device *dtof)
++{
++	i2c_unlock_bus(dtof->client->adapter, I2C_LOCK_SEGMENT);
++	return 0;
++}
++
++static int dtof_i2c_write_word(struct ai11ba_device *dtof, u8 reg, u16 value)
++{
++	return ai11ba_write_word(dtof, reg, value);
++}
++
++static int dtof_i2c_write_word_unlock(struct ai11ba_device *dtof, u8 reg,
++				      u16 value)
++{
++	return ai11ba_write_word_locked(dtof, reg, value);
++}
++
++static int dtof_i2c_write_block(struct ai11ba_device *dtof, u8 reg,
++				const u8 *data, u8 len)
++{
++	return ai11ba_write_block(dtof, reg, data, len);
++}
++
++static int dtof_i2c_read_word(struct ai11ba_device *dtof, u8 reg, u16 *value)
++{
++	return ai11ba_read_word(dtof, reg, value);
++}
++
++static int dtof_i2c_read_word_unlock(struct ai11ba_device *dtof, u8 reg,
++				     u16 *value)
++{
++	return ai11ba_read_word_locked(dtof, reg, value);
++}
++
++static int dtof_i2c_read_block(struct ai11ba_device *dtof, u8 reg, u8 *data,
++			       u8 len)
++{
++	return ai11ba_read_block(dtof, reg, data, len);
++}
++
++static int dtof_i2c_read_ram_burst(struct ai11ba_device *dtof, u16 *data,
++				   u16 offset, u16 len)
++{
++	return ai11ba_read_ram(dtof, data, offset, len);
++}
++
++static int dtof_i2c_rw_batch(struct ai11ba_device *dtof,
++			     struct dtof_rw_reg_batch *batch)
++{
++	return ai11ba_rw_batch(dtof, batch);
++}
++
++static int write_reg_with_verify_unlock(struct ai11ba_device *dtof, u8 reg,
++					u16 value)
++{
++	return ai11ba_write_verify_locked(dtof, reg, value);
++}
++
++static int dtof_reset(struct ai11ba_device *dtof, bool high)
++{
++	return ai11ba_reset(dtof, high);
++}
++
++static const struct dtof_transfer_function dtof_io_i2c = {
++	.write_word = dtof_i2c_write_word,
++	.write_word_unlock = dtof_i2c_write_word_unlock,
++	.write_block = dtof_i2c_write_block,
++	.read_word = dtof_i2c_read_word,
++	.read_word_unlock = dtof_i2c_read_word_unlock,
++	.read_block = dtof_i2c_read_block,
++	.read_ram_burst = dtof_i2c_read_ram_burst,
++	.rw_batch = dtof_i2c_rw_batch,
++	.lock = dtof_i2c_lock,
++	.unlock = dtof_i2c_unlock,
++};
++
+ static long ai11ba_ioctl_read_reg(struct ai11ba_device *dtof,
+ 				  void __user *argp)
+ {
+@@ -507,7 +617,7 @@
+ 	return ret;
+ }
+ 
+-static int ai11ba_open(struct inode *inode, struct file *file)
++static int dtof_open(struct inode *inode, struct file *file)
+ {
+ 	struct miscdevice *misc = file->private_data;
+ 	struct ai11ba_device *dtof;
+@@ -520,17 +630,23 @@
+ 	return nonseekable_open(inode, file);
+ }
+ 
+-static int ai11ba_release(struct inode *inode, struct file *file)
++static int dtof_release(struct inode *inode, struct file *file)
+ {
+ 	file->private_data = NULL;
+ 	return 0;
+ }
+ 
+-static const struct file_operations ai11ba_fops = {
++static long dtof_unlocked_ioctl(struct file *file, unsigned int cmd,
++				unsigned long arg)
++{
++	return ai11ba_unlocked_ioctl(file, cmd, arg);
++}
++
++static const struct file_operations dtof_fops = {
+ 	.owner = THIS_MODULE,
+-	.open = ai11ba_open,
+-	.release = ai11ba_release,
+-	.unlocked_ioctl = ai11ba_unlocked_ioctl,
++	.open = dtof_open,
++	.release = dtof_release,
++	.unlocked_ioctl = dtof_unlocked_ioctl,
+ };
+ 
+ static ssize_t version_show(struct device *dev,
+@@ -540,16 +656,16 @@
+ }
+ static DEVICE_ATTR_RO(version);
+ 
+-static struct attribute *ai11ba_attrs[] = {
++static struct attribute *my_drv_attrs[] = {
+ 	&dev_attr_version.attr,
+ 	NULL,
+ };
+ 
+-static const struct attribute_group ai11ba_attr_group = {
+-	.attrs = ai11ba_attrs,
++static const struct attribute_group my_drv_attrs_group = {
++	.attrs = my_drv_attrs,
+ };
+ 
+-static void ai11ba_unregister_meizu_link(struct ai11ba_device *dtof)
++static void dtof_unregister_meizu_link(struct ai11ba_device *dtof)
+ {
+ #if IS_REACHABLE(CONFIG_MEIZU_SYS)
+ 	if (dtof->meizu_link_registered)
+@@ -558,7 +674,7 @@
+ 	dtof->meizu_link_registered = false;
+ }
+ 
+-static void ai11ba_register_meizu_link(struct ai11ba_device *dtof)
++static void dtof_register_meizu_link(struct ai11ba_device *dtof)
+ {
+ #if IS_REACHABLE(CONFIG_MEIZU_SYS)
+ 	if (!meizu_sysfslink_register_name(dtof->dev, AI11BA_SYSFS_LINK_NAME))
+@@ -566,44 +682,84 @@
+ #endif
+ }
+ 
+-static int ai11ba_request_resources(struct ai11ba_device *dtof)
++static int dtof_parse_dt(struct ai11ba_device *dtof)
+ {
+ 	int reset_gpio;
+-	int ret;
++
++	if (!dtof->dev->of_node) {
++		dev_err(dtof->dev, "dt of_node NULL\n");
++		return -EINVAL;
++	}
+ 
+ 	reset_gpio = of_get_named_gpio(dtof->dev->of_node, "reset-gpio", 0);
+ 	if (reset_gpio == -EPROBE_DEFER)
+ 		return reset_gpio;
+-	if (!gpio_is_valid(reset_gpio))
++	if (!gpio_is_valid(reset_gpio)) {
++		dev_err(dtof->dev, "config reset gpio invalid %d\n",
++			reset_gpio);
+ 		return -EINVAL;
++	}
++	dtof->reset_gpio = reset_gpio;
+ 
+-	ret = devm_gpio_request(dtof->dev, reset_gpio, "ai11ba-reset");
+-	if (ret)
+-		return ret;
++	dev_info(dtof->dev, "DTOF - probe,i2c_addr from DTS:0x%02x\n",
++		 dtof->client->addr);
++	return 0;
++}
+ 
+-	dtof->reset_gpiod = gpio_to_desc(reset_gpio);
+-	if (!dtof->reset_gpiod)
+-		return -EINVAL;
+-	ret = gpiod_direction_output_raw(dtof->reset_gpiod, 0);
++static int dtof_request_resource(struct ai11ba_device *dtof)
++{
++	int ret;
++
++	ret = dtof_parse_dt(dtof);
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = sysfs_create_group(&dtof->dev->kobj, &ai11ba_attr_group);
+-	if (ret)
++	ret = gpio_request(dtof->reset_gpio, "ai11ba-reset");
++	if (ret) {
++		dev_err(dtof->dev, "unable to request reset gpio [%d]\n",
++			dtof->reset_gpio);
+ 		return ret;
++	}
++
++	dtof->reset_gpiod = gpio_to_desc(dtof->reset_gpio);
++	if (!dtof->reset_gpiod) {
++		ret = -EINVAL;
++		goto free_gpio;
++	}
++	ret = gpiod_direction_output_raw(dtof->reset_gpiod, 0);
++	if (ret) {
++		dev_err(dtof->dev, "unable to set direction for gpio [%d]\n",
++			dtof->reset_gpio);
++		goto free_gpio;
++	}
++
++	ret = sysfs_create_group(&dtof->dev->kobj, &my_drv_attrs_group);
++	if (ret) {
++		dev_err(dtof->dev, "Error creating sysfs attribute group.\n");
++		goto free_gpio;
++	}
+ 	dtof->sysfs_registered = true;
+-	ai11ba_register_meizu_link(dtof);
++	dtof_register_meizu_link(dtof);
+ 
+ 	return 0;
++
++free_gpio:
++	gpio_free(dtof->reset_gpio);
++	dtof->reset_gpiod = NULL;
++	return ret;
+ }
+ 
+-static void ai11ba_release_resources(struct ai11ba_device *dtof)
++static void dtof_release_resource(struct ai11ba_device *dtof)
+ {
+-	ai11ba_unregister_meizu_link(dtof);
++	dtof_unregister_meizu_link(dtof);
+ 	if (dtof->sysfs_registered) {
+-		sysfs_remove_group(&dtof->dev->kobj, &ai11ba_attr_group);
++		sysfs_remove_group(&dtof->dev->kobj, &my_drv_attrs_group);
+ 		dtof->sysfs_registered = false;
+ 	}
++	if (dtof->reset_gpiod) {
++		gpio_free(dtof->reset_gpio);
++		dtof->reset_gpiod = NULL;
++	}
+ }
+ 
+ static int ai11ba_identify(struct ai11ba_device *dtof)
+@@ -621,18 +777,57 @@
+ 			return 0;
+ 	}
+ 
+-	dev_err(dtof->dev, "unsupported or absent sensor ID: 0x%04x\n",
+-		chip_id);
++	dev_err(dtof->dev, "read chip id failed: 0x%04x\n", chip_id);
+ 	return -ENODEV;
+ }
+ 
+-static int ai11ba_probe(struct i2c_client *client)
++static int dtof_common_probe(struct ai11ba_device *dtof)
++{
++	int ret;
++
++	dev_info(dtof->dev, "dtof_common_probe enter !\n");
++
++	ret = ai11ba_identify(dtof);
++	if (ret) {
++		dev_err(dtof->dev, "dtof_common_probe err, err %d!\n", ret);
++		return ret;
++	}
++
++	dtof->miscdev.minor = MISC_DYNAMIC_MINOR;
++	dtof->miscdev.name = AI11BA_MISC_NAME;
++	dtof->miscdev.fops = &dtof_fops;
++	ret = misc_register(&dtof->miscdev);
++	if (ret) {
++		dev_err(dtof->dev, "dtof_device register failed\n");
++		return ret;
++	}
++	dtof->misc_registered = true;
++
++	dev_info(dtof->dev, "dtof_common_probe ok !\n");
++	return 0;
++}
++
++static void dtof_common_remove(struct ai11ba_device *dtof)
++{
++	if (dtof->misc_registered) {
++		misc_deregister(&dtof->miscdev);
++		dtof->misc_registered = false;
++	}
++	dtof_reset(dtof, false);
++	dev_info(dtof->dev, "dtof i2c driver is removed\n");
++}
++
++static int dtof_i2c_probe(struct i2c_client *client)
+ {
+ 	struct ai11ba_device *dtof;
+ 	int ret;
+ 
+-	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C))
++	if (!client)
++		return -ENODEV;
++	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C)) {
++		dev_err(&client->dev, "I2C check functionality failed.\n");
+ 		return -ENXIO;
++	}
+ 
+ 	dtof = devm_kzalloc(&client->dev, sizeof(*dtof), GFP_KERNEL);
+ 	if (!dtof)
+@@ -640,54 +835,44 @@
+ 
+ 	dtof->dev = &client->dev;
+ 	dtof->client = client;
++	dtof->ops = &dtof_io_i2c;
+ 	mutex_init(&dtof->ioctl_lock);
+ 	i2c_set_clientdata(client, dtof);
+ 
+-	ret = ai11ba_request_resources(dtof);
+-	if (ret)
+-		goto fail;
++	dev_info(dtof->dev, "dtof_i2c_probe enter ! driver ver: %s\n",
++		 AI11BA_DRIVER_VERSION);
+ 
+-	ret = ai11ba_identify(dtof);
++	ret = dtof_request_resource(dtof);
+ 	if (ret)
+-		goto power_down;
++		goto fail;
+ 
+-	dtof->miscdev.minor = MISC_DYNAMIC_MINOR;
+-	dtof->miscdev.name = AI11BA_MISC_NAME;
+-	dtof->miscdev.fops = &ai11ba_fops;
+-	ret = misc_register(&dtof->miscdev);
++	ret = dtof_common_probe(dtof);
+ 	if (ret)
+-		goto power_down;
+-	dtof->misc_registered = true;
++		goto release;
+ 
+-	ai11ba_reset(dtof, false);
++	dtof_reset(dtof, false);
+ 	s_module_load_state = 1;
+-	dev_info(dtof->dev, "AI11BA detected, driver %s\n",
+-		 AI11BA_DRIVER_VERSION);
+ 	return 0;
+ 
+-power_down:
+-	ai11ba_reset(dtof, false);
+-	ai11ba_release_resources(dtof);
++release:
++	dtof_reset(dtof, false);
++	dtof_release_resource(dtof);
+ fail:
+ 	if (ret != -EPROBE_DEFER)
+ 		s_module_load_state = 2;
+ 	return ret;
+ }
+ 
+-static void ai11ba_remove(struct i2c_client *client)
++static void dtof_i2c_remove(struct i2c_client *client)
+ {
+ 	struct ai11ba_device *dtof = i2c_get_clientdata(client);
+ 
+ 	if (!dtof)
+ 		return;
+-	if (dtof->misc_registered) {
+-		misc_deregister(&dtof->miscdev);
+-		dtof->misc_registered = false;
+-	}
+ 	mutex_lock(&dtof->ioctl_lock);
+-	ai11ba_reset(dtof, false);
++	dtof_common_remove(dtof);
+ 	mutex_unlock(&dtof->ioctl_lock);
+-	ai11ba_release_resources(dtof);
++	dtof_release_resource(dtof);
+ 	s_module_load_state = 0;
+ }
+ 
+@@ -710,8 +895,8 @@
+ 		.name = "dtof_i2c",
+ 		.of_match_table = ai11ba_of_match,
+ 	},
+-	.probe_new = ai11ba_probe,
+-	.remove = ai11ba_remove,
++	.probe_new = dtof_i2c_probe,
++	.remove = dtof_i2c_remove,
+ 	.id_table = ai11ba_i2c_ids,
+ };
+ module_i2c_driver(ai11ba_driver);

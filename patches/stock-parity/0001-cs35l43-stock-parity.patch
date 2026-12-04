@@ -1,0 +1,42 @@
+--- a/cs35l43/wm_adsp.c
++++ b/cs35l43/wm_adsp.c
+@@ -4627,4 +4627,39 @@
+ 	.stop_core = wm_halo_stop_core,
+ };
+ 
++/*
++ * Companion modules (cs35l41/cs35l43 family) link against the public
++ * wm_adsp/wm_halo API.  The vendor cs35l43_dlkm.ko exports all of these
++ * from __ksymtab_gpl; keep the same ABI when built as a module.
++ */
++EXPORT_SYMBOL_GPL(wm_adsp1_event);
++EXPORT_SYMBOL_GPL(wm_adsp1_init);
++EXPORT_SYMBOL_GPL(wm_adsp2_bus_error);
++EXPORT_SYMBOL_GPL(wm_adsp2_component_probe);
++EXPORT_SYMBOL_GPL(wm_adsp2_component_remove);
++EXPORT_SYMBOL_GPL(wm_adsp2_init);
++EXPORT_SYMBOL_GPL(wm_adsp2_preloader_get);
++EXPORT_SYMBOL_GPL(wm_adsp2_preloader_put);
++EXPORT_SYMBOL_GPL(wm_adsp2_remove);
++EXPORT_SYMBOL_GPL(wm_adsp2_set_dspclk);
++EXPORT_SYMBOL_GPL(wm_adsp_compr_copy);
++EXPORT_SYMBOL_GPL(wm_adsp_compr_free);
++EXPORT_SYMBOL_GPL(wm_adsp_compr_get_caps);
++EXPORT_SYMBOL_GPL(wm_adsp_compr_handle_irq);
++EXPORT_SYMBOL_GPL(wm_adsp_compr_open);
++EXPORT_SYMBOL_GPL(wm_adsp_compr_pointer);
++EXPORT_SYMBOL_GPL(wm_adsp_compr_set_params);
++EXPORT_SYMBOL_GPL(wm_adsp_compr_trigger);
++EXPORT_SYMBOL_GPL(wm_adsp_early_event);
++EXPORT_SYMBOL_GPL(wm_adsp_event);
++EXPORT_SYMBOL_GPL(wm_adsp_fw_enum);
++EXPORT_SYMBOL_GPL(wm_adsp_fw_get);
++EXPORT_SYMBOL_GPL(wm_adsp_fw_put);
++EXPORT_SYMBOL_GPL(wm_adsp_load_coeff);
++EXPORT_SYMBOL_GPL(wm_adsp_read_ctl);
++EXPORT_SYMBOL_GPL(wm_adsp_write_ctl);
++EXPORT_SYMBOL_GPL(wm_halo_bus_error);
++EXPORT_SYMBOL_GPL(wm_halo_init);
++EXPORT_SYMBOL_GPL(wm_halo_wdt_expire);
++
+ MODULE_LICENSE("GPL v2");

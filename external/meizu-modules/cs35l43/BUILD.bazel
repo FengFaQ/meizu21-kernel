@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+load("//vendor/meizu/opensource/kernel-modules/build:module.bzl", "meizu_ddk_module")
+
+package(default_visibility = ["//visibility:public"])
+
+meizu_ddk_module(
+    name = "pineapple_gki_cs35l43_dlkm",
+    out = "cs35l43_dlkm.ko",
+    srcs = glob(["*.c", "*.h", "include/**/*.h"]),
+    includes = [".", "include"],
+)

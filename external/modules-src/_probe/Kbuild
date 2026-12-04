@@ -1,0 +1,2 @@
+obj-m := probe.o
+ccflags-y += -DCONFIG_MSM_EXT_DISPLAY=1 -DCONFIG_QCOM_SPEC_SYNC=1

@@ -1,0 +1,22 @@
+obj-m := atmel_mxt_ts.o
+
+# ── 基座 ────────────────────────────────────────────────────────────────
+# 源码是 **vendor 原件逐字节副本**，未经任何修改：
+#   /work/vendor/vendor_qcom_opensource_touch-drivers/atmel_mxt/atmel_mxt_ts.c
+#   sha256 a29a6af11c3744870cd6cc88abbf6dd2c3b0e4d5021b49d45cb5ed4187d7cf4d
+#   (4014 行 / 95,564 B)
+# 该文件即 Meizu M2461 的定制版（含 CONFIG_DRM 的 panel_event_notifier 路径、
+# mxt_pinctrl_init、mxt_register_for_panel_events、静态 active_panel 等），
+# 不需要任何“按 ROM 回退”的本地补丁 —— 见 07-verify/REBUILD-atmel_mxt_ts.md §3。
+#
+# ── 构建条件（全部来自内核树 .config，未做任何 per-module 覆盖）──────────
+#   CONFIG_DRM=y                              → mxt_suspend/mxt_resume 退化为 `ret`
+#                                               (8 B)、mxt_input_open/close 退化为
+#                                               8 B/4 B，与 ROM 一致；
+#   CONFIG_OF=y / CONFIG_ACPI 未设             → 走 of_match + i2c id 表；
+#   CONFIG_QCOM_PANEL_EVENT_NOTIFIER=m        → 取 extern 声明，产生
+#                                               panel_event_notifier_* 导入；
+#   CONFIG_TOUCHSCREEN_ATMEL_MXT_T37 未设      → 无 v4l2/vb2 代码，与 ROM 一致；
+#   CONFIG_MODVERSIONS=y                      → __versions 76 项。
+# 本 Kbuild 不需要关掉 UBSAN/KASAN/CFI：默认命令行已与 ROM 的代码生成一致
+# （.text 19,168 B 逐字节相同）。

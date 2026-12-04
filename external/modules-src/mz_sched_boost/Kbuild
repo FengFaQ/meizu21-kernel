@@ -1,0 +1,18 @@
+obj-m := mz_sched_boost.o
+
+# UBSAN stays at the kernel default (CONFIG_UBSAN=y + CONFIG_UBSAN_TRAP=y in
+# 01-evidence/m2461_stock.config).  With UBSAN_TRAP the bounds checks become
+# inline `brk #1` and never an __ubsan_handle_* import.  The ROM body contains
+# no UBSAN trap at all (the only `brk` is the kCFI type check), so nothing has
+# to be de-instrumented here -- do NOT turn UBSAN off to influence imports.
+UBSAN_SANITIZE_mz_sched_boost.o := y
+
+# KASAN is inherited unchanged; the ROM body contains no KASAN/MTE checks.
+#
+# The .altinstructions / __jump_table / .plt / .init.plt /
+# .text.ftrace_trampoline sections in the ROM come from the inlined arm64
+# uaccess helpers of copy_from_user() (uaccess_ttbr0_enable/disable:
+# cpus_have_const_cap(ARM64_HAS_PAN) via ALTERNATIVE_CB(alt_cb_patch_nops) and
+# the gic_nonsecure_priorities static key used by local_irq_save/restore).
+# They are reproduced by building against the same tree with the same config;
+# they must not be switched off to shorten the import list.

@@ -1,0 +1,11 @@
+of_find_node_opts_by_path
+of_property_read_variable_u32_array
+proc_create
+proc_mkdir
+proc_remove
+seq_lseek
+seq_printf
+seq_puts
+seq_read
+single_open
+single_release

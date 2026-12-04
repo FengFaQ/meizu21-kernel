@@ -1,0 +1,6 @@
+0x0363910d	rmnet_mem_get_pages_entry	rmnet_mem	EXPORT_SYMBOL	
+0x244865e9	rmnet_mem_notifier	rmnet_mem	EXPORT_SYMBOL	
+0xea206ac7	rmnet_mem_page_ref_inc_entry	rmnet_mem	EXPORT_SYMBOL	
+0x64d8e33d	rmnet_mem_put_page_entry	rmnet_mem	EXPORT_SYMBOL	
+0xd03dac46	rmnet_mem_register_notifier	rmnet_mem	EXPORT_SYMBOL_GPL	
+0x17390325	rmnet_mem_unregister_notifier	rmnet_mem	EXPORT_SYMBOL_GPL	

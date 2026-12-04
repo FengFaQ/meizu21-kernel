@@ -1,0 +1,86 @@
+{
+  "module": "ipam",
+  "rom": {
+    "path": "/Volumes/机械/设备树/reverse/modules/vendor_dlkm/vendor_dlkm/lib/modules/ipam.ko",
+    "sha256": "b3f6b59e3e20e9a51ae17170812a3bbb9bd04f3228c30239f9bf65bac324172f",
+    "size": 6354408,
+    "vermagic": "6.1.25 SMP preempt mod_unload modversions aarch64",
+    "exports": 279,
+    "imports": 367,
+    "btf": false
+  },
+  "result": {
+    "function_names": "1788/1788",
+    "functions_byte_identical": "1788/1788 (100.00%)",
+    "text_section_sha256_equal": true,
+    "text_sha256": "4148c2e68c0d214cc20ec24c566dbe332bcaad7e58a2ab7e0df6b525e68528a0",
+    "alloc_sections_sha256_equal": "35/38 (differ only __kcrctab, __versions, .note.gnu.build-id)",
+    "image_size_rom": 4173888,
+    "image_size_build": 4173888,
+    "exports_crc": "256/279",
+    "imports_crc": "357/367 (10 x qmi_*, U-QMI-1)"
+  },
+  "source": {
+    "repo": "https://github.com/LineageOS/android_vendor_qcom_opensource_dataipa",
+    "note": "Meizu's own mirror github.com/meizu-8650-kernel/vendor_qcom_opensource_dataipa is a single squashed snapshot (038e228, 2026-09 / 6.1.176 era) and is NEWER than the ROM (283 exports, enum MAX 142). The LineageOS mirror carries the full LA.VENDOR history; commit 7239069 is the ROM-matching revision.",
+    "commit": "723906905cbf3e7a59ec8924e9d4bbe81e72097c",
+    "commit_date": "2023-09-21 07:55:43 -0700",
+    "commit_subject": "Merge 13a50b0a5aeb1ac59856fd6427d71f8834c4bb54 on remote branch",
+    "tree": "e16d59441b38a6c4e8684010d19f212b2a4f620f",
+    "ipa_c_blob": "30c997cdc29b0cb855347d112735234da8f6472b",
+    "patches": [
+      {
+        "file": "03-vendor/patches/dataipa/0003-ipa-disable-clks-on-delayed-wq-fail.patch",
+        "why": "ROM calls __ipa3_dec_client_disable_clks() on queue_delayed_work failure yet keeps the old 'Scheduling delayed work failed' text. Public 86661dd changed both at once. Patch restores the ROM variant (disasm: bl __ipa3_dec_client_disable_clks inside the error path). It also accounts for the +2 __LINE__ shift of every log call.",
+        "effect": "ipa3_dec_client_disable_clks_delay_wq 180 -> 184 B; all 1029 line immediates and 40 direct-bl offsets converge"
+      }
+    ],
+    "rejected_candidates": {
+      "038e228": "Meizu snapshot (2025/2026): 283 exports (4 extra ipa_xr_wdi_*), 896 globals / 910 statics, enum IPA_CLIENT_MAX=142, byte agreement 86.04%.",
+      "d9bc3be": "2023-11-22: 279/885/903 names, but newer log strings and __ipa_commit_hdr_v3_0 4296 vs ROM 4292; 98.15% byte agreement.",
+      "b639c45": "2023-10-18: old log strings match, but imports iommu_map instead of ROM's iommu_map_atomic; 99.87%.",
+      "4b16cb0": "2023-10-20: per-type log strings (ROM has the older generic message)."
+    }
+  },
+  "build": {
+    "kernel_srctree": "/work/mz-6125",
+    "kernel_head": "e3874b633",
+    "source_layout": "/work/ipam2/src-cand-7239069 (git worktree of the commit above + patch 0003)",
+    "command": "make -C /work/mz-6125 M=<src>/drivers/platform/msm/ipa ARCH=arm64 LLVM=1 LLVM_IAS=1 -j2 ... modules",
+    "make_vars_from": "config/dataipa_GKI.conf",
+    "c_includes": "-include config/dataipa_vendor.h; trace include path macros; -I<top>/include{,/linux,/uapi}, gsi, gsi/gsihal, ipa, ipa/ipa_v3, ipa/ipa_v3/ipahal, ipa/ipa_clients, dump/ipa5.5",
+    "rom_string_equivalence": "-fmacro-prefix-map=<src>=../vendor/qcom/opensource/dataipa (ROM .rodata carries exactly that __FILE__ prefix)",
+    "scmversion": "module_scmversion= (ROM .modinfo has no scmversion entry)",
+    "object_order": "ipam-y overridden on the make command line with the Bazel ddk_module srcs order (define_modules.bzl: alphabetical + conditional rndis last). No Kbuild file edited. With this order .text is byte-identical to ROM.",
+    "extra_symbols": "own gsim/Module.symvers + /work/rmnet_mem.symvers (ROM-truth provider symvers, dependency resolution only)",
+    "warnings": 0,
+    "modpost_errors": 0,
+    "exit": 0
+  },
+  "artifacts": {
+    "ipam.ko": {
+      "sha256": "331c188387d2cc390045d26fc80d124ed84f20075798330a44c9b6b0bacc9601",
+      "size": 26091776,
+      "path": "/work/ipam2/final/ipam.ko"
+    },
+    "ipam.Module.symvers": {
+      "sha256": "2652a0f837aa075a998e8784e72f34f8abec3d4001d51f4e653734938e2a3874",
+      "exports": 279,
+      "path": "/work/ipam2/final/ipam.Module.symvers"
+    },
+    "gsim.ko": {
+      "sha256": "0a82d35c2434f1c626ed07f4049bffc2d07e4d1fb8f5d0130609020963fefe7e",
+      "path": "/work/ipam2/final/gsim.ko"
+    },
+    "ipanetm.ko": {
+      "sha256": "2140e88375325267f3a41d5e2247be8c93cebbd44acb735c252b676e2791850a",
+      "path": "/work/ipam2/final/ipanetm.ko"
+    }
+  },
+  "evidence_files": [
+    "exports.csv",
+    "imports.csv",
+    "functions.csv",
+    "sections.csv"
+  ]
+}

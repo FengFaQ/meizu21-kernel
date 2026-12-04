@@ -1,0 +1,4 @@
+obj-m := msm_ext_display.o
+msm_ext_display-y := msm_ext_display_main.o
+UBSAN_SANITIZE_msm_ext_display.o := n
+KASAN_SANITIZE_msm_ext_display.o := n

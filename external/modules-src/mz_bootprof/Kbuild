@@ -1,0 +1,7 @@
+obj-m := mz_bootprof.o
+
+# The ROM module was built out of tree by the vendor with the stock kernel
+# configuration (UBSAN bounds/trap, PAN emulation, CFI, stack protector, ...
+# all on), which is also what /work/mz-6125/.config has, so no special flags
+# are needed here: the default kernel build flags reproduce the sanitizer
+# `brk` sequences and the uaccess TTBR0 alternatives seen in the ROM.

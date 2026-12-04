@@ -1,0 +1,2 @@
+obj-m := spss_utils.o
+ccflags-y += -I$(src)/include/uapi

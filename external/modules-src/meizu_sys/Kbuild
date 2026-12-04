@@ -1,0 +1,14 @@
+obj-m := meizu_sys.o
+
+# UBSAN is deliberately left at the kernel default (CONFIG_UBSAN=y,
+# CONFIG_UBSAN_TRAP=y => checks become inline `brk #1`, never an
+# __ubsan_handle_* import), exactly like the vendor build.  Nothing in this
+# source needs to be de-instrumented: the only indexed access is through a
+# pointer (directory->attrs[i]), which UBSAN_BOUNDS does not instrument, and
+# the ROM module contains no `brk #1` either.  Do not switch UBSAN off here.
+#
+# KASAN: the working tree has CONFIG_KASAN=y / CONFIG_KASAN_HW_TAGS=y, but the
+# per-module command line produced by this tree carries no KASAN sanitizer flag
+# (see .meizu_sys.o.cmd: only -fsanitize=kcfi/array-bounds/local-bounds), and
+# the ROM module contains no MTE tag check instructions.  KASAN is therefore
+# left at its inherited default; no per-object override is needed.

@@ -1,0 +1,6 @@
+obj-m := mz_rpmb_ctl.o
+
+# The ROM module is a three-object build (see mz_rpmb_ctl.h): none of the
+# cross-layer calls are inlined in the ROM, which proves the callee lives in
+# another translation unit.
+mz_rpmb_ctl-y := mz_rpmb_ctl_api.o mz_rpmb_ctl_lock.o mz_rpmb_ctl_rac.o

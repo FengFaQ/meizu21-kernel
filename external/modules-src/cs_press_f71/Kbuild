@@ -1,0 +1,7 @@
+obj-m := cs_press_f71.o
+
+# The ROM body carries no KASAN shadow accesses (no __asan_* imports), but it
+# does carry UBSAN traps (`brk #0x5512` in cs_proc_rw_reg_write) as well as
+# stack-protector and KCFI (`paciasp`, `autiasp`).
+KASAN_SANITIZE_cs_press_f71.o := n
+UBSAN_SANITIZE_cs_press_f71.o := y

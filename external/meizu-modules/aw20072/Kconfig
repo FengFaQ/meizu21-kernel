@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config MEIZU_AW20072
+	tristate "Meizu AW20072 LED driver"
+	default m

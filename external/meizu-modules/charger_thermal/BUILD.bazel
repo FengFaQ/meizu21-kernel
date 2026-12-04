@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+load("//vendor/meizu/opensource/kernel-modules/build:module.bzl", "meizu_ddk_module")
+
+package(default_visibility = ["//visibility:public"])
+
+meizu_ddk_module(
+    name = "pineapple_gki_meizu_charger_thermal",
+    out = "meizu_charger_thermal.ko",
+    srcs = ["meizu_charger_thermal.c"],
+)

@@ -1,0 +1,16 @@
+__arch_copy_from_user
+__check_object_size
+__stack_chk_fail
+_printk
+alt_cb_patch_nops
+cpu_hwcaps
+default_llseek
+gic_nonsecure_priorities
+kstrtoint
+memset
+proc_create
+proc_mkdir
+remove_proc_entry
+simple_read_from_buffer
+snprintf
+strim

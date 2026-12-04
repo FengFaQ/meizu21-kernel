@@ -1,0 +1,5 @@
+This directory is a symlink in the original source tree.
+link path : qca/platform
+target    : ../wlan-platform
+The export filesystem (exFAT) cannot store symlinks; recreate
+it with `ln -s` on a POSIX filesystem (see _archive-links/).

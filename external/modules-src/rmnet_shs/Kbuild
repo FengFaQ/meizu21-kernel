@@ -1,0 +1,50 @@
+#
+# rmnet_shs -- RMNET SHS (Qualcomm datarmnet-ext/shs) for M2461 / SM8650 / 6.1.25
+#
+# Source: vendor obfuscated datarmnet-ext/shs drop
+#   (/work/vendor/datarmnet-ext/shs/, commit d826d29 "datarmnet-ext: Export
+#   module targets"), i.e. the TU family whose DATARMNET* symbol names match
+#   the ROM .ko 1:1 (all 220 ROM function names, all static table names).
+#   The unobfuscated twin (/work/vendor/datarmnet-ext/src/shs/) documents the
+#   same code with real identifiers; it is a *newer* revision than the ROM and
+#   is not built here.
+#
+# include/ = the datarmnet core headers (datarmnet/core drop: rmnet_config.h,
+#   rmnet_handlers.h, rmnet_map.h, rmnet_module.h, rmnet_private.h,
+#   rmnet_trace.h, rmnet_hook.h, qmi_rmnet.h, ...) which the vendor Makefile
+#   passes as RMNET_CORE_INC_DIR.  Unmodified copies.
+#
+# ROM-revision deltas baked into the sources (ROM predates the drop; each one
+# was derived from the ROM disassembly and verified by function-by-function
+# byte comparison -- see 07-verify/REBUILD-rmnet_shs.md §6):
+#   * 16 lock sites use spin_lock_irqsave()/spin_unlock_irqrestore() (the drop
+#     uses spin_lock_bh()); at two of them (DATARMNETfbc06e60f1 =
+#     rmnet_shs_flush_core, DATARMNET5f72606f6f) the ROM additionally wraps the
+#     lock in local_bh_disable()/local_bh_enable().
+#   * DATARMNETd6ee05f1b4 / DATARMNET5fb4151598: the drop's extra
+#     "ep->...list.next = NULL; ep->...list.prev = NULL;" pair after
+#     list_del_init() is absent from the ROM build and was removed.
+# No code was invented: every edit corresponds 1:1 to ROM instructions
+# (or to their absence) at a known address.
+#
+# Build (out-of-tree; the kernel tree is read-only for this build):
+#   make -C /work/mz-6125 M=<this dir> ARCH=arm64 LLVM=1 LLVM_IAS=1 -j2 \
+#        KBUILD_EXTRA_SYMBOLS=<rmnet_core.symvers> modules
+# rmnet_core.symvers must be the provider table of the *ROM* rmnet_core.ko
+# (07-verify/rmnet_core.symvers): the 8 rmnet_core/qmi_rmnet exports this
+# module imports are not provided by the kernel tree.  Its CRCs are read from
+# the ROM .ko's own __kcrctab; nothing is fabricated and the tree's
+# Module.symvers is never touched.
+#
+obj-m := rmnet_shs.o
+ccflags-y := -I$(src)/include \
+             $(call cc-option,-Wno-misleading-indentation)
+rmnet_shs-y :=  rmnet_shs_config.o \
+		rmnet_shs_ll.o \
+		rmnet_shs_main.o \
+		rmnet_shs_common.o \
+		rmnet_shs_wq.o \
+		rmnet_shs_freq.o \
+		rmnet_shs_wq_mem.o \
+		rmnet_shs_wq_genl.o \
+		rmnet_shs_modules.o

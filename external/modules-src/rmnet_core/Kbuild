@@ -1,0 +1,33 @@
+# rmnet_core -- out-of-tree Kbuild (Meizu 21 / M2461 / SM8650 / Flyme 12.6)
+#
+# Object order is NOT the vendor Kbuild order.  The ROM .text/.data/... layout
+# only reproduces with the order used by the vendor top-level `Makefile`
+# (config, descriptor, genl, handlers, ...), i.e. rmnet_descriptor.o before
+# rmnet_handlers.o and dfc_qmap.o before dfc_qmi.o.  See REBUILD-rmnet_core.md.
+#
+# Include paths:
+#   * dataipa headers  : /tmp/dataipa_repo/drivers/platform/msm/include{,/uapi}
+#                        (same content as vendor dataipa drop)
+#   * rmnet_mem.h      : /work/rmnetmem/src (rebuilt rmnet_mem header, verbatim
+#                        vendor obfuscated drop)
+#
+# The module must be built from a source directory whose path ends in
+# ../vendor/qcom/opensource/datarmnet/core relative to the kernel tree so that
+# __FILE__ strings in WARN/ASSERT_RTNL match the ROM (see build script).
+
+# P10-I2: replace historical absolute include paths with explicit roots.
+DATAIPA_ROOT ?= /work/ipam2/src-cand-7239069
+RMNETMEM_ROOT ?= $(src)/../rmnet_mem
+RMNET_SRC_TAG ?= /work/vendor/qcom/opensource/datarmnet/core
+ccflags-y += -I$(src) -I$(DATAIPA_ROOT)/drivers/platform/msm/include \
+             -I$(DATAIPA_ROOT)/drivers/platform/msm/include/uapi \
+             -I$(RMNETMEM_ROOT)
+ccflags-y += -DRMNET_TRACE_INCLUDE_PATH="$(RMNET_SRC_TAG)"
+ccflags-y += -Wno-unused-but-set-variable -Wno-error
+ccflags-y += -Wno-macro-redefined -Wno-unused-function -Wall
+
+obj-m += rmnet_core.o
+rmnet_core-y := rmnet_config.o rmnet_descriptor.o rmnet_genl.o rmnet_handlers.o \
+                rmnet_map_command.o rmnet_map_data.o rmnet_module.o rmnet_vnd.o
+rmnet_core-y += dfc_qmap.o dfc_qmi.o qmi_rmnet.o wda_qmi.o
+rmnet_core-y += rmnet_ll.o rmnet_ll_ipa.o rmnet_qmap.o rmnet_ll_qmap.o

@@ -1,0 +1,18 @@
+obj-m := mz_vip_task.o
+
+# The ROM module is built from more than one object (two local copies of
+# get_task_struct()/put_task_struct() and out-of-line calls to the query
+# helpers from mz_check_preempt_wakeup() prove it).  Split the same way so a
+# plain -O2 build does not inline across what the ROM keeps as calls.
+mz_vip_task-y := mz_vip_task_common.o mz_vip_task_sched.o
+
+# struct rq / task_rq_lock() come from kernel/sched/sched.h, which is not on
+# the module include path by default.
+ccflags-y += -I$(srctree)
+
+# UBSAN stays at the kernel default (CONFIG_UBSAN=y + CONFIG_UBSAN_TRAP=y +
+# CONFIG_UBSAN_BOUNDS/ARRAY_BOUNDS/LOCAL_BOUNDS=y in the ROM IKCONFIG): the
+# out-of-bounds checks on __per_cpu_offset[cpu] become inline `brk #0x5512`
+# traps in the ROM exactly like the default build.
+UBSAN_SANITIZE_mz_vip_task_common.o := y
+UBSAN_SANITIZE_mz_vip_task_sched.o := y

@@ -1,0 +1,55 @@
+From 5796d261aafcf18d1a585195fda3d7605aa3ba72 Mon Sep 17 00:00:00 2001
+From: mz21 restore <restore@localhost>
+Date: Thu, 3 Dec 2026 00:00:00 +0000
+Subject: [PATCH] mz_soc_linearize: match factory 100% jump boundary in
+ mz_battery_mapping
+
+The stock ROM implements the 100% shortcut as:
+
+    lsr  w8, w0, #3
+    cmp  w8, #0x4c8
+    b.ls ...
+
+so the jump to 10000 is taken only when mapping_soc >= 9800
+((mapping_soc >> 3) > 0x4c8).  The reconstruction compared
+mapping_soc > 9792, which made 9793..9799 report 100% seven steps early.
+
+FAST_SOC_JUMP has exactly one reader (mz_battery_mapping) in this tree,
+so only this decision is corrected.  The 8300/5300/4000 segments, their
+rounding, and the exported-ABI surface are unchanged.
+
+Validation basis: independent host comparison against the factory
+instruction semantics over 20,005 inputs (0..20000 plus high-range probes
+65535, 65536, 2147483647, 4294967295) passed with 0 differences after the
+patch; the unpatched baseline shows the expected 7 differences at
+9793..9799.  Reproduce with verify-soc-mapping.sh (regression.log).
+
+Affected file:
+  05-modules/mz_soc_linearize/mz_soc_linearize.c
+
+Baseline source sha256:
+  06600d62bb46c1392ba856f7d9a094c22471fde05ec6edb463f66d7a65f01241
+---
+ 05-modules/mz_soc_linearize/mz_soc_linearize.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/05-modules/mz_soc_linearize/mz_soc_linearize.c b/05-modules/mz_soc_linearize/mz_soc_linearize.c
+index 63a9b08..0d1269a 100644
+--- a/05-modules/mz_soc_linearize/mz_soc_linearize.c
++++ b/05-modules/mz_soc_linearize/mz_soc_linearize.c
+@@ -44,7 +44,11 @@ extern bool mz_vbat_monitor_get_vbat_low(void);
+ #define SOC_DELTA_MAX			10
+ #define UI_SOC_MAX			100
+ #define LINEARIZE_UI_SOC_TH		90
+-#define FAST_SOC_JUMP			9792
++/*
++ * Stock ROM decodes the 100% jump as "lsr #3; cmp #0x4c8", i.e. it is taken
++ * only above 9799; 9792..9799 still fall through to the 8300 segment.
++ */
++#define FAST_SOC_JUMP			9799
+ #define ALARM_NONE_PLUGGED_SEC		30
+ #define ALARM_PLUGGED_SEC		5
+ #define ALARM_STEP_SEC			1
+-- 
+2.53.0
+

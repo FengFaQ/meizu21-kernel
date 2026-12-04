@@ -1,0 +1,2 @@
+# cnss_nl - Qualcomm CLD80211 generic netlink family (reconstructed from ROM)
+obj-m := cnss_nl.o

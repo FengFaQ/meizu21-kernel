@@ -1,0 +1,18 @@
+# bt_fm_slim: out-of-tree rebuild of the ROM vendor_dlkm module.
+# Source: Qualcomm bt-kernel @ 1408642d4f5ab4db2b474bedb06f03ffe879f537,
+#         slimbus/ (btfm_slim.c + btfm_slim_codec.c + btfm_slim_slave.c).
+#
+# CONFIG_BTFM_SLIM selects the ALSA-codec variant (not the btfmcodec/hw-ep
+# variant); the ROM carries slimbus/btfm_slim_codec.c, i.e. CONFIG_BTFM_SLIM.
+ccflags-y += -DCONFIG_BTFM_SLIM=1
+ccflags-y += -I$(src)/include -I$(src)
+#
+# The vendor source predates clang-17 W=1+ warnings that the 6.1 tree turns
+# into -Werror.  Both are source-text diagnostics only and change no codegen
+# (proof: the resulting .text is byte-identical to ROM 7,276/7,276 B):
+#   - btfm_slim_codec.c:273/295  debug-only BTFMSLIM_DBG format/fallthrough
+ccflags-y += -Wno-format-insufficient-args
+ccflags-y += -Wno-implicit-fallthrough
+
+obj-m := bt_fm_slim.o
+bt_fm_slim-objs := btfm_slim.o btfm_slim_codec.o btfm_slim_slave.o

@@ -1,0 +1,2 @@
+obj-m := mz_hang_dump.o
+ccflags-y += -I$(srctree)/mm

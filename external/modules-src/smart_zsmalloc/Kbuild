@@ -1,0 +1,7 @@
+# smart_zsmalloc: out-of-tree rebuild of Meizu's vendor_dlkm smart_zsmalloc.ko
+# The ROM binary is stock mm/zsmalloc.c compiled at the MZkernelLib tree path
+# MZkernelLib/kversion-6.1/mz_perf/smartswap_zram/smart_zsmalloc.c.
+# -ffile-prefix-map only rewrites __FILE__/DWARF paths (reproducible-build flag);
+# it does not affect code, CRCs or relocations.
+obj-m := smart_zsmalloc.o
+ccflags-y += -ffile-prefix-map=$(src)=MZkernelLib/kversion-6.1/mz_perf/smartswap_zram

@@ -1,0 +1,1023 @@
+--- a/external/meizu-modules/cs_press_m68/cs_press_m68.c
++++ b/external/meizu-modules/cs_press_m68/cs_press_m68.c
+@@ -4,24 +4,39 @@
+  */
+ 
+ #include <linux/delay.h>
++#include <linux/firmware.h>
+ #include <linux/gpio.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
+ #include <linux/input.h>
+ #include <linux/interrupt.h>
+ #include <linux/ioctl.h>
++#include <linux/jiffies.h>
+ #include <linux/kobject.h>
+ #include <linux/miscdevice.h>
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+ #include <linux/of_gpio.h>
++#include <linux/pm.h>
++#include <linux/pm_runtime.h>
++#include <linux/regulator/consumer.h>
++#include <linux/slab.h>
++#include <linux/timer.h>
+ #include <linux/uaccess.h>
++#include <linux/workqueue.h>
+ #include <asm/unaligned.h>
+ 
+ #define CS_PRESS_INPUT_NAME	"ndt"
+ #define CS_PRESS_KEY_CODE	0x2bd
+ #define CS_PRESS_MAX_TRANSFER	256
+ 
++#define CS_FW_NAME		"cspress_m68fw.csf"
++#define CS_FW_HEADER_LEN	6
++#define CS_FW_ALIGN		128
++#define CS_FW_PAGE		32
++#define CS_FW_MAGIC0		0x18
++#define CS_FW_MAGIC1		0x68
++
+ #define CS_REG_DEVICE_INFO	0x02
+ #define CS_REG_MANUFACTURER	0x03
+ #define CS_REG_MODULE		0x04
+@@ -29,11 +44,19 @@
+ #define CS_REG_SLEEP		0x07
+ #define CS_REG_SHORTCUT_KEY	0x10
+ #define CS_REG_INTERRUPT_MODE	0x1e
++#define CS_REG_LOG_MODE		0x1f
+ #define CS_REG_PRESS_FLAG	0x20
+ #define CS_REG_PRESS_DATA	0x21
+ #define CS_REG_FORCE		0x26
+ #define CS_REG_CALIBRATION	0x27
++#define CS_REG_TOUCH_TH		0x28
++#define CS_REG_LEAVE_TH		0x29
++#define CS_REG_VIBRATE_TIME1	0x2a
++#define CS_REG_VIBRATE_TIME2	0x2b
+ #define CS_REG_RAW		0x80
++#define CS_REG_EEPROM		0x81
++#define CS_REG_UPDATE_FLAG	0x83
++#define CS_REG_FW_CMD		0xa1
+ 
+ #define CS_PRESS_IOC_MAGIC	'n'
+ #define CS_PRESS_IOCTL_MODE	_IOW(CS_PRESS_IOC_MAGIC, 0, int)
+@@ -48,8 +71,25 @@
+ 	struct input_dev *input;
+ 	struct miscdevice miscdev;
+ 	struct kobject *compat_kobj;
++	struct regulator *vdd;
++	struct work_struct update_work;
++	struct work_struct probe_work;
++	struct work_struct get_press_work;
++	struct work_struct powerdown_work;
++	struct work_struct unblank_work;
++	struct delayed_work i2c_check_work;
++	struct timer_list timer;
++	struct notifier_block fb_notifier;
++	int press_threshold[2];
++	int vibrate_time[2];
++	u32 cali_param[5];
++	u8 ic_fw_ver[2];
++	atomic_t power_count;
+ 	bool key_down;
+ 	bool irq_enabled;
++	bool firmware_updating;
++	bool log_enabled;
++	bool suspended;
+ };
+ 
+ static int cs_press_transfer(struct cs_press *cs, struct i2c_msg *messages,
+@@ -150,23 +190,696 @@
+ 	return 0;
+ }
+ 
+-static irqreturn_t cs_press_irq_thread(int irq, void *data)
++static struct cs_press *cs_press_from_dev(struct device *dev)
+ {
+-	struct cs_press *cs = data;
+-	bool down = !gpiod_get_value_cansleep(cs->irq_gpio);
++	return i2c_get_clientdata(to_i2c_client(dev));
++}
++
++/* ------------------------------------------------------------------ */
++/* Stock-equivalent register access and controller housekeeping        */
++/* ------------------------------------------------------------------ */
++
++static int _cs_ReadReg(struct cs_press *cs, u8 reg, u8 *data, size_t size)
++{
++	return cs_press_read(cs, reg, data, size);
++}
++
++static int _cs_WriteReg(struct cs_press *cs, u8 reg, const u8 *data,
++			size_t size)
++{
++	return cs_press_write(cs, reg, data, size);
++}
++
++static int wake_up_chip(struct cs_press *cs)
++{
++	u8 ignored;
++
++	/* The information window wakes the controller I2C path. */
++	return _cs_ReadReg(cs, CS_REG_DEVICE_INFO, &ignored, sizeof(ignored));
++}
++
++static int cs_set_sleep_status(struct cs_press *cs, u8 value)
++{
++	return _cs_WriteReg(cs, CS_REG_SLEEP, &value, sizeof(value));
++}
++
++static int cs_set_interrupt_status(struct cs_press *cs, bool enabled)
++{
++	u8 mode = enabled ? 0 : 1;
++
++	return _cs_WriteReg(cs, CS_REG_INTERRUPT_MODE, &mode, sizeof(mode));
++}
++
++static int cs_set_log_status(struct cs_press *cs, bool enabled)
++{
++	u8 mode = enabled ? 1 : 0;
++
++	cs->log_enabled = enabled;
++	return _cs_WriteReg(cs, CS_REG_LOG_MODE, &mode, sizeof(mode));
++}
++
++static int check_i2c(struct cs_press *cs)
++{
++	u8 value;
++
++	return _cs_ReadReg(cs, CS_REG_DEVICE_INFO, &value, sizeof(value));
++}
++
++/* ------------------------------------------------------------------ */
++/* EEPROM slot / calibration                                          */
++/* ------------------------------------------------------------------ */
++
++static int cs_slot_rw(struct cs_press *cs, bool write, u8 *buf, size_t len)
++{
++	if (!len || len > CS_PRESS_MAX_TRANSFER)
++		return -EINVAL;
++	if (write)
++		return _cs_WriteReg(cs, CS_REG_EEPROM, buf, len);
++	return _cs_ReadReg(cs, CS_REG_EEPROM, buf, len);
++}
++
++static u8 cal_check_sum(const u8 *data, size_t len)
++{
++	u8 sum = 0;
++	size_t i;
++
++	for (i = 0; i < len; i++)
++		sum += data[i];
++	return sum;
++}
++
++static int read_calibrate_param(struct cs_press *cs, u8 channel, u32 *value)
++{
++	u8 raw[4];
++	int ret;
++
++	ret = _cs_ReadReg(cs, CS_REG_CALIBRATION + channel, raw, sizeof(raw));
++	if (ret)
++		return ret;
++	*value = get_unaligned_le32(raw);
++	return 0;
++}
++
++static int write_calibrate_param(struct cs_press *cs, u8 channel, u32 value)
++{
++	u8 raw[4];
++
++	put_unaligned_le32(value, raw);
++	return _cs_WriteReg(cs, CS_REG_CALIBRATION + channel, raw, sizeof(raw));
++}
++
++static int read_updateFailFlag(struct cs_press *cs, u8 *flag)
++{
++	return _cs_ReadReg(cs, CS_REG_UPDATE_FLAG, flag, sizeof(*flag));
++}
++
++static int write_updateFailFlag(struct cs_press *cs, u8 flag)
++{
++	return _cs_WriteReg(cs, CS_REG_UPDATE_FLAG, &flag, sizeof(flag));
++}
++
++static int read_eeprom_data(struct cs_press *cs, u8 *buf, size_t len)
++{
++	return cs_slot_rw(cs, false, buf, len);
++}
++
++static int __maybe_unused dump_eeprom(struct cs_press *cs)
++{
++	u8 data[32];
++
++	return read_eeprom_data(cs, data, sizeof(data));
++}
++
++/*
++ * The stock driver keeps a five-word calibration record in EEPROM.  CH0 is
++ * the only channel exposed through calibration sysfs; compare it against the
++ * value held by the controller and restore the EEPROM copy when it drifts.
++ */
++static int compare_cali_param(struct cs_press *cs)
++{
++	u8 slot[32] = {};
++	u32 rom_value;
++	u32 ic_value;
++	int ret;
++
++	ret = cs_slot_rw(cs, false, slot, sizeof(slot));
++	if (ret) {
++		dev_err(cs->dev, "read slot failed: %d\n", ret);
++		return ret;
++	}
++	if (slot[0] != cal_check_sum(slot + 1, 4)) {
++		dev_warn(cs->dev, "calibration slot checksum mismatch\n");
++		return -EBADMSG;
++	}
++	rom_value = get_unaligned_le32(slot + 1);
++	ret = read_calibrate_param(cs, 0, &ic_value);
++	if (ret)
++		return ret;
++	dev_dbg(cs->dev, "read ROM Cali:%u, IC Cali:%u\n", rom_value,
++		ic_value);
++	if (rom_value == ic_value)
++		return 0;
++
++	ret = write_calibrate_param(cs, 0, rom_value);
++	if (!ret)
++		dev_info(cs->dev, "restored calibration CH0: 0x%08x\n",
++			 rom_value);
++	return ret;
++}
++
++/* ------------------------------------------------------------------ */
++/* Pressure / vibrate tuning                                          */
++/* ------------------------------------------------------------------ */
++
++static int get_press_threshold(struct cs_press *cs, int *touch, int *leave)
++{
++	u8 raw[2];
++	int ret;
++
++	ret = _cs_ReadReg(cs, CS_REG_TOUCH_TH, raw, sizeof(raw));
++	if (ret)
++		return ret;
++	*touch = raw[0];
++	*leave = raw[1];
++	cs->press_threshold[0] = *touch;
++	cs->press_threshold[1] = *leave;
++	dev_dbg(cs->dev, "TouchTh:%d,LeaveTh:%d\n", *touch, *leave);
++	return 0;
++}
++
++static int set_press_threshold(struct cs_press *cs, int touch, int leave)
++{
++	u8 raw[2] = { touch & 0xff, leave & 0xff };
++
++	cs->press_threshold[0] = touch;
++	cs->press_threshold[1] = leave;
++	return _cs_WriteReg(cs, CS_REG_TOUCH_TH, raw, sizeof(raw));
++}
++
++static int get_vibrate_time(struct cs_press *cs, int *time1, int *time2)
++{
++	u8 raw[2];
++	int ret;
++
++	ret = _cs_ReadReg(cs, CS_REG_VIBRATE_TIME1, raw, sizeof(raw));
++	if (ret)
++		return ret;
++	*time1 = raw[0];
++	*time2 = raw[1];
++	cs->vibrate_time[0] = *time1;
++	cs->vibrate_time[1] = *time2;
++	return 0;
++}
++
++static int set_vibrate_time(struct cs_press *cs, int time1, int time2)
++{
++	u8 raw[2] = { time1 & 0xff, time2 & 0xff };
++
++	cs->vibrate_time[0] = time1;
++	cs->vibrate_time[1] = time2;
++	return _cs_WriteReg(cs, CS_REG_VIBRATE_TIME1, raw, sizeof(raw));
++}
++
++/* ------------------------------------------------------------------ */
++/* Firmware update: data always comes from request_firmware()          */
++/* ------------------------------------------------------------------ */
++
++static int checkin_fw(struct cs_press *cs)
++{
++	u8 boot = 0;
++
++	if (_cs_ReadReg(cs, 0x00, &boot, sizeof(boot)))
++		return -EIO;
++	dev_dbg(cs->dev, "Into AP success! buf[0] is 0x%x\n", boot);
++	/* 0xa5 means the controller sits in its bootloader. */
++	return boot == 0xa5 ? 0 : 1;
++}
++
++static int readFW_Version(struct cs_press *cs)
++{
++	int ret;
++
++	ret = _cs_ReadReg(cs, CS_REG_FW_VERSION, cs->ic_fw_ver,
++			  sizeof(cs->ic_fw_ver));
++	if (ret) {
++		dev_err(cs->dev, "read FW version fail! %02x%02x\n",
++			cs->ic_fw_ver[0], cs->ic_fw_ver[1]);
++		return ret;
++	}
++	dev_info(cs->dev, "read FW version success! FW:%x.%x\n",
++		 cs->ic_fw_ver[0], cs->ic_fw_ver[1]);
++	return 0;
++}
++
++static int CsUpdataWcmd(struct cs_press *cs, u8 command, const u8 *data,
++			size_t len)
++{
++	u8 buffer[CS_PRESS_MAX_TRANSFER];
++
++	if (len + 1 > sizeof(buffer))
++		return -EINVAL;
++	buffer[0] = command;
++	if (len)
++		memcpy(buffer + 1, data, len);
++	return _cs_WriteReg(cs, CS_REG_FW_CMD, buffer, len + 1);
++}
++
++static int CsUpdataRcmd(struct cs_press *cs, u8 command, u8 *data, size_t len)
++{
++	int ret;
++
++	ret = _cs_WriteReg(cs, CS_REG_FW_CMD, &command, sizeof(command));
++	if (ret)
++		return ret;
++	return _cs_ReadReg(cs, CS_REG_FW_CMD, data, len);
++}
++
++static int CsUpdataWSigncmd(struct cs_press *cs, u8 sign)
++{
++	return CsUpdataWcmd(cs, 0x02, &sign, sizeof(sign));
++}
++
++static int CsUpdataResetcmd(struct cs_press *cs)
++{
++	u8 command = 0x00;
++
++	return _cs_WriteReg(cs, CS_REG_FW_CMD, &command, sizeof(command));
++}
++
++static int CsUpdataSkipcmd(struct cs_press *cs)
++{
++	u8 command = 0x03;
++
++	return _cs_WriteReg(cs, CS_REG_FW_CMD, &command, sizeof(command));
++}
++
++static int CsUpdataCheckBld(struct cs_press *cs)
++{
++	u8 status = 0;
++
++	if (CsUpdataRcmd(cs, 0x04, &status, sizeof(status)))
++		return -EIO;
++	return status;
++}
++
++static void cs_press_power_reset(struct cs_press *cs, bool up);
++
++static int BurnFW(struct cs_press *cs, const u8 *fw, size_t len)
++{
++	u8 page[CS_FW_PAGE + 1];
++	u8 verify[CS_FW_PAGE];
++	size_t offset;
++	int ret;
++
++	if (!fw || !len || len % CS_FW_ALIGN) {
++		dev_err(cs->dev, "burn len is not 128*: %zu\n", len);
++		return -EINVAL;
++	}
++
++	cs_press_power_reset(cs, true);
++	msleep(50);
++
++	ret = CsUpdataCheckBld(cs);
++	if (ret < 0)
++		goto out;
++
++	for (offset = 0; offset < len; offset += CS_FW_PAGE) {
++		page[0] = offset / CS_FW_PAGE;
++		memcpy(page + 1, fw + offset, CS_FW_PAGE);
++		ret = CsUpdataWcmd(cs, 0x01, page, sizeof(page));
++		if (ret) {
++			dev_err(cs->dev, "write eeprom failed: %d\n", ret);
++			goto out;
++		}
++		msleep(5);
++		ret = CsUpdataRcmd(cs, page[0], verify, sizeof(verify));
++		if (ret) {
++			dev_err(cs->dev, "read eeprom failed: %d\n", ret);
++			goto out;
++		}
++		if (memcmp(verify, fw + offset, CS_FW_PAGE)) {
++			dev_err(cs->dev, "burn check error at %zu\n", offset);
++			ret = -EBADMSG;
++			goto out;
++		}
++	}
++
++	ret = CsUpdataWSigncmd(cs, cal_check_sum(fw, len));
++	if (ret)
++		goto out;
++
++	cs_press_power_reset(cs, true);
++	msleep(300);
++	ret = readFW_Version(cs);
++	if (ret)
++		goto out;
++	if (cs->ic_fw_ver[0] != fw[0] || cs->ic_fw_ver[1] != fw[1]) {
++		dev_err(cs->dev, "new fw version is not same!\n");
++		ret = -EIO;
++		goto out;
++	}
++	dev_info(cs->dev, "burn eeprom succeed!\n");
++
++out:
++	CsUpdataResetcmd(cs);
++	cs_press_power_reset(cs, false);
++	return ret;
++}
++
++/*
++ * Firmware image loading.  The image is never embedded in this source file;
++ * it is requested from userspace via the standard firmware loader.
++ */
++static int CsFWUpdate_Array(struct cs_press *cs)
++{
++	const struct firmware *fw;
++	const u8 *payload;
++	size_t payload_len;
++	u8 update_flag = 0;
++	int ret;
++
++	read_updateFailFlag(cs, &update_flag);
++	ret = request_firmware(&fw, CS_FW_NAME, cs->dev);
++	if (ret) {
++		dev_err(cs->dev, "Request firmware error, ret=%d\n", ret);
++		return ret;
++	}
++
++	if (fw->size < CS_FW_HEADER_LEN ||
++	    fw->data[0] != CS_FW_MAGIC0 || fw->data[1] != CS_FW_MAGIC1) {
++		dev_err(cs->dev, "fw file != 18 68, can not update!\n");
++		ret = -EINVAL;
++		goto out;
++	}
++
++	payload_len = (fw->data[4] << 8) | fw->data[5];
++	payload = fw->data + CS_FW_HEADER_LEN;
++	if (payload_len > fw->size - CS_FW_HEADER_LEN) {
++		dev_err(cs->dev, "fw length %zu exceeds image\n", payload_len);
++		ret = -EINVAL;
++		goto out;
++	}
+ 
+-	if (down != cs->key_down) {
+-		input_report_key(cs->input, CS_PRESS_KEY_CODE, down);
+-		input_sync(cs->input);
+-		cs->key_down = down;
++	cs->firmware_updating = true;
++	ret = checkin_fw(cs);
++	if (ret < 0)
++		goto done;
++	if (ret > 0) {
++		/* Not in bootloader: only update when the file is newer. */
++		ret = readFW_Version(cs);
++		if (ret)
++			goto done;
++		if (!update_flag &&
++		    payload_len >= sizeof(cs->ic_fw_ver) &&
++		    cs->ic_fw_ver[0] >= payload[0] &&
++		    cs->ic_fw_ver[1] >= payload[1]) {
++			dev_info(cs->dev,
++				 "ic fw version is same or higher,no need update!\n");
++			CsUpdataSkipcmd(cs);
++			ret = 0;
++			goto done;
++		}
+ 	}
+ 
++	write_updateFailFlag(cs, 1);
++	ret = BurnFW(cs, payload, payload_len);
++	if (!ret)
++		write_updateFailFlag(cs, 0);
++done:
++	cs->firmware_updating = false;
++out:
++	release_firmware(fw);
++	return ret;
++}
++
++static void update_work_func(struct work_struct *work)
++{
++	struct cs_press *cs = container_of(work, struct cs_press, update_work);
++
++	CsFWUpdate_Array(cs);
++	compare_cali_param(cs);
++}
++
++/* ------------------------------------------------------------------ */
++/* Input reporting                                                    */
++/* ------------------------------------------------------------------ */
++
++static int getKeyCode(int location)
++{
++	switch (location) {
++	case 0x01:
++	case 0x02:
++	case 0x04:
++		return CS_PRESS_KEY_CODE;
++	default:
++		return CS_PRESS_KEY_CODE;
++	}
++}
++
++static void report_key(struct cs_press *cs, int location, bool down)
++{
++	int key = getKeyCode(location);
++
++	input_report_key(cs->input, key, down);
++	input_sync(cs->input);
++	cs->key_down = down;
++	dev_dbg(cs->dev, "key %d %s, version=0x%02x%02x\n", key,
++		down ? "down" : "up", cs->ic_fw_ver[0], cs->ic_fw_ver[1]);
++}
++
++static int cs_get_pressure(struct cs_press *cs, int *location, int *pressure)
++{
++	u8 loc;
++	int value;
++	int ret;
++
++	ret = cs_press_read_sample(cs, &loc, &value);
++	if (ret)
++		return ret;
++	*location = loc;
++	*pressure = value;
++	return 0;
++}
++
++static void cs_press_event_handler(struct cs_press *cs)
++{
++	int location;
++	int pressure;
++	int ret;
++
++	wake_up_chip(cs);
++	ret = cs_get_pressure(cs, &location, &pressure);
++	if (ret == -ENODATA) {
++		if (cs->key_down)
++			report_key(cs, getKeyCode(0), false);
++		return;
++	}
++	if (ret)
++		return;
++	report_key(cs, getKeyCode(location), pressure != 0);
++}
++
++static void get_press_work_func(struct work_struct *work)
++{
++	struct cs_press *cs =
++		container_of(work, struct cs_press, get_press_work);
++
++	cs_press_event_handler(cs);
++}
++
++static irqreturn_t cs_press_interrupt_handler(int irq, void *data)
++{
++	struct cs_press *cs = data;
++
++	if (cs->suspended)
++		return IRQ_HANDLED;
++	queue_work(system_wq, &cs->get_press_work);
+ 	return IRQ_HANDLED;
+ }
+ 
+-static struct cs_press *cs_press_from_dev(struct device *dev)
++static int cs_irq_ctrl(struct cs_press *cs, bool enable)
+ {
+-	return i2c_get_clientdata(to_i2c_client(dev));
++	int irq;
++
++	if (enable == cs->irq_enabled)
++		return 0;
++	irq = gpiod_to_irq(cs->irq_gpio);
++	if (irq < 0)
++		return irq;
++	if (enable)
++		enable_irq(irq);
++	else
++		disable_irq_nosync(irq);
++	cs->irq_enabled = enable;
++	return 0;
++}
++
++/* ------------------------------------------------------------------ */
++/* Power management                                                   */
++/* ------------------------------------------------------------------ */
++
++static void cs_press_power_reset(struct cs_press *cs, bool up)
++{
++	if (!cs->power_gpio)
++		return;
++	if (up) {
++		gpiod_set_raw_value(cs->power_gpio, 0);
++		msleep(20);
++		gpiod_set_raw_value(cs->power_gpio, 1);
++		dev_dbg(cs->dev, "VDD power up!\n");
++	} else {
++		gpiod_set_raw_value(cs->power_gpio, 0);
++		dev_dbg(cs->dev, "VDD power down!\n");
++	}
++}
++
++static int cs_power_ctrl(struct cs_press *cs, bool enable)
++{
++	int count = atomic_read(&cs->power_count);
++	int ret = 0;
++
++	if (enable) {
++		if (count == 0) {
++			if (!IS_ERR_OR_NULL(cs->vdd))
++				ret = regulator_enable(cs->vdd);
++			if (!ret && cs->power_gpio)
++				gpiod_set_raw_value(cs->power_gpio, 1);
++		}
++		atomic_inc(&cs->power_count);
++	} else {
++		if (count == 1) {
++			if (cs->power_gpio)
++				gpiod_set_raw_value(cs->power_gpio, 0);
++			if (!IS_ERR_OR_NULL(cs->vdd))
++				regulator_disable(cs->vdd);
++		}
++		if (count > 0)
++			atomic_dec(&cs->power_count);
++	}
++	dev_dbg(cs->dev, "count %d power %d\n",
++		atomic_read(&cs->power_count), enable);
++	return ret;
++}
++
++static void powerdown_work_func(struct work_struct *work)
++{
++	struct cs_press *cs =
++		container_of(work, struct cs_press, powerdown_work);
++
++	cs_power_ctrl(cs, false);
++}
++
++static void unblank_work_func(struct work_struct *work)
++{
++	struct cs_press *cs = container_of(work, struct cs_press, unblank_work);
++
++	cs_power_ctrl(cs, true);
++}
++
++static void cs_timer_func(struct timer_list *timer)
++{
++	struct cs_press *cs = from_timer(cs, timer, timer);
++
++	queue_work(system_wq, &cs->get_press_work);
++}
++
++static void i2c_check_func(struct work_struct *work)
++{
++	struct cs_press *cs =
++		container_of(to_delayed_work(work), struct cs_press,
++			     i2c_check_work);
++	int ret;
++
++	ret = check_i2c(cs);
++	if (ret)
++		dev_err(cs->dev, "i2c check failed: %d\n", ret);
++}
++
++static void cs_probe_work_handler(struct work_struct *work)
++{
++	struct cs_press *cs = container_of(work, struct cs_press, probe_work);
++
++	queue_work(system_wq, &cs->update_work);
++	queue_delayed_work(system_wq, &cs->i2c_check_work, 3 * HZ);
++}
++
++
++static int cs_press_parse_dt(struct cs_press *cs)
++{
++	struct device_node *np = cs->dev->of_node;
++	int gpio;
++
++	if (!np)
++		return -EINVAL;
++
++	gpio = of_get_named_gpio(np, "enable1v8_gpio", 0);
++	if (gpio_is_valid(gpio))
++		dev_info(cs->dev, "cs_press get enable1v8_gpio:%d\n", gpio);
++	else
++		dev_warn(cs->dev, "cs_press get enable1v8_gpio fail\n");
++
++	gpio = of_get_named_gpio(np, "irq-gpio", 0);
++	if (!gpio_is_valid(gpio))
++		dev_err(cs->dev, "cs_press irq-gpio fail\n");
++
++	cs->vdd = regulator_get(cs->dev, "vdd_2v8");
++	if (IS_ERR(cs->vdd)) {
++		dev_warn(cs->dev, "vdd_2v8 unavailable\n");
++		cs->vdd = NULL;
++	}
++	return 0;
++}
++
++static int cs_suspend(struct device *dev)
++{
++	struct cs_press *cs = dev_get_drvdata(dev);
++
++	if (!cs)
++		return 0;
++	cs->suspended = true;
++	cs_irq_ctrl(cs, false);
++	cs_power_ctrl(cs, false);
++	return 0;
++}
++
++static int cs_resume(struct device *dev)
++{
++	struct cs_press *cs = dev_get_drvdata(dev);
++
++	if (!cs)
++		return 0;
++	cs_power_ctrl(cs, true);
++	cs->suspended = false;
++	cs_irq_ctrl(cs, true);
++	return 0;
++}
++
++static int cs_suspend_runtime(struct device *dev)
++{
++	return cs_suspend(dev);
++}
++
++static int cs_resume_runtime(struct device *dev)
++{
++	return cs_resume(dev);
++}
++
++static int press_fb_notifier_callback(struct notifier_block *nb,
++				      unsigned long event, void *data)
++{
++	struct cs_press *cs = container_of(nb, struct cs_press, fb_notifier);
++
++	if (event == 1)
++		queue_work(system_wq, &cs->unblank_work);
++	else
++		queue_work(system_wq, &cs->powerdown_work);
++	return 0;
++}
++
++static int press_register_fb_notify(struct cs_press *cs)
++{
++	cs->fb_notifier.notifier_call = press_fb_notifier_callback;
++	return 0;
+ }
+ 
+ static ssize_t fw_info_show(struct device *dev, struct device_attribute *attr,
+@@ -287,14 +1000,42 @@
+ static ssize_t debug_th_show(struct device *dev,
+ 			     struct device_attribute *attr, char *buf)
+ {
+-	return -EOPNOTSUPP;
++	struct cs_press *cs = cs_press_from_dev(dev);
++	int touch, leave, time1, time2;
++	int ret;
++
++	ret = get_press_threshold(cs, &touch, &leave);
++	if (ret)
++		return ret;
++	ret = get_vibrate_time(cs, &time1, &time2);
++	if (ret)
++		return ret;
++	return sysfs_emit(buf, "TouchTh:%d,LeaveTh:%d Vibration:%d,%d\n",
++			  touch, leave, time1, time2);
+ }
+ 
+ static ssize_t debug_th_store(struct device *dev,
+ 			      struct device_attribute *attr, const char *buf,
+ 			      size_t count)
+ {
+-	return -EOPNOTSUPP;
++	struct cs_press *cs = cs_press_from_dev(dev);
++	int touch, leave, time1, time2;
++	int parsed;
++	int ret;
++
++	parsed = sscanf(buf, "%d %d %d %d", &touch, &leave, &time1, &time2);
++	if (parsed < 2)
++		return -EINVAL;
++
++	ret = set_press_threshold(cs, touch, leave);
++	if (ret)
++		return ret;
++	if (parsed >= 4) {
++		ret = set_vibrate_time(cs, time1, time2);
++		if (ret)
++			return ret;
++	}
++	return count;
+ }
+ static DEVICE_ATTR_RW(debug_th);
+ 
+@@ -343,7 +1084,7 @@
+ 	ret = kstrtou8(buf, 0, &value);
+ 	if (ret)
+ 		return ret;
+-	ret = cs_press_write(cs, CS_REG_SLEEP, &value, sizeof(value));
++	ret = cs_set_sleep_status(cs, value);
+ 	return ret ? ret : count;
+ }
+ static DEVICE_ATTR_WO(set_sleep_status);
+@@ -354,15 +1095,12 @@
+ {
+ 	struct cs_press *cs = cs_press_from_dev(dev);
+ 	unsigned int status;
+-	u8 interrupt_mode;
+ 	int ret;
+ 
+ 	ret = kstrtouint(buf, 0, &status);
+ 	if (ret)
+ 		return ret;
+-	interrupt_mode = !status;
+-	ret = cs_press_write(cs, CS_REG_INTERRUPT_MODE, &interrupt_mode,
+-			     sizeof(interrupt_mode));
++	ret = cs_set_interrupt_status(cs, !status);
+ 	return ret ? ret : count;
+ }
+ static DEVICE_ATTR_WO(set_interrupt_status);
+@@ -371,7 +1109,15 @@
+ 				    struct device_attribute *attr,
+ 				    const char *buf, size_t count)
+ {
+-	return -EOPNOTSUPP;
++	struct cs_press *cs = cs_press_from_dev(dev);
++	bool enable;
++	int ret;
++
++	ret = kstrtobool(buf, &enable);
++	if (ret)
++		return ret;
++	ret = cs_set_log_status(cs, enable);
++	return ret ? ret : count;
+ }
+ static DEVICE_ATTR_WO(set_log_status);
+ 
+@@ -392,21 +1138,61 @@
+ 			      struct device_attribute *attr, const char *buf,
+ 			      size_t count)
+ {
+-	return -EOPNOTSUPP;
++	struct cs_press *cs = cs_press_from_dev(dev);
++	u8 slot[32] = {};
++	int slope, intercept;
++	int ret;
++
++	if (sscanf(buf, "%d %d", &slope, &intercept) != 2)
++		return -EINVAL;
++
++	slot[1] = slope & 0xff;
++	slot[2] = (slope >> 8) & 0xff;
++	slot[3] = intercept & 0xff;
++	slot[4] = (intercept >> 8) & 0xff;
++	slot[0] = cal_check_sum(slot + 1, 4);
++	ret = cs_slot_rw(cs, true, slot, sizeof(slot));
++	return ret ? ret : count;
+ }
+ static DEVICE_ATTR_RW(cal_data);
+ 
+ static ssize_t cali_param_show(struct device *dev,
+ 			       struct device_attribute *attr, char *buf)
+ {
+-	return -EOPNOTSUPP;
++	struct cs_press *cs = cs_press_from_dev(dev);
++	u32 values[5];
++	int i;
++	int ret;
++
++	for (i = 0; i < ARRAY_SIZE(values); i++) {
++		ret = read_calibrate_param(cs, i, &values[i]);
++		if (ret)
++			return ret;
++		cs->cali_param[i] = values[i];
++	}
++	return sysfs_emit(buf, "%u %u %u %u %u\n", values[0], values[1],
++			  values[2], values[3], values[4]);
+ }
+ 
+ static ssize_t cali_param_store(struct device *dev,
+ 				struct device_attribute *attr, const char *buf,
+ 				size_t count)
+ {
+-	return -EOPNOTSUPP;
++	struct cs_press *cs = cs_press_from_dev(dev);
++	unsigned int channel;
++	u32 value;
++	int ret;
++
++	if (sscanf(buf, "%u %u", &channel, &value) != 2)
++		return -EINVAL;
++	if (channel >= ARRAY_SIZE(cs->cali_param))
++		return -EINVAL;
++
++	ret = write_calibrate_param(cs, channel, value);
++	if (ret)
++		return ret;
++	cs->cali_param[channel] = value;
++	return count;
+ }
+ static DEVICE_ATTR_RW(cali_param);
+ 
+@@ -597,7 +1383,19 @@
+ 	cs->dev = &client->dev;
+ 	cs->client = client;
+ 	mutex_init(&cs->io_lock);
++	atomic_set(&cs->power_count, 1);
+ 	i2c_set_clientdata(client, cs);
++	dev_set_drvdata(&client->dev, cs);
++
++	INIT_WORK(&cs->update_work, update_work_func);
++	INIT_WORK(&cs->probe_work, cs_probe_work_handler);
++	INIT_WORK(&cs->get_press_work, get_press_work_func);
++	INIT_WORK(&cs->powerdown_work, powerdown_work_func);
++	INIT_WORK(&cs->unblank_work, unblank_work_func);
++	INIT_DELAYED_WORK(&cs->i2c_check_work, i2c_check_func);
++	timer_setup(&cs->timer, cs_timer_func, 0);
++	press_register_fb_notify(cs);
++	cs_press_parse_dt(cs);
+ 
+ 	power_gpio = of_get_named_gpio(client->dev.of_node,
+ 				       "enable1v8_gpio", 0);
+@@ -637,7 +1435,7 @@
+ 		return ret;
+ 
+ 	ret = devm_request_threaded_irq(&client->dev, irq, NULL,
+-					cs_press_irq_thread,
++					cs_press_interrupt_handler,
+ 					IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING |
+ 					IRQF_ONESHOT, "cs_press", cs);
+ 	if (ret)
+@@ -665,6 +1463,8 @@
+ 	ret = misc_register(&cs->miscdev);
+ 	if (ret)
+ 		goto err_remove_link;
++
++	queue_work(system_wq, &cs->probe_work);
+ 	return 0;
+ 
+ err_remove_link:
+@@ -681,14 +1481,29 @@
+ {
+ 	struct cs_press *cs = i2c_get_clientdata(client);
+ 
++	cs->irq_enabled = false;
++	cancel_work_sync(&cs->update_work);
++	cancel_work_sync(&cs->probe_work);
++	cancel_work_sync(&cs->get_press_work);
++	cancel_work_sync(&cs->powerdown_work);
++	cancel_work_sync(&cs->unblank_work);
++	cancel_delayed_work_sync(&cs->i2c_check_work);
++	del_timer_sync(&cs->timer);
+ 	misc_deregister(&cs->miscdev);
+ 	if (cs->compat_kobj) {
+ 		sysfs_remove_link(cs->compat_kobj, "cs_press");
+ 		kobject_put(cs->compat_kobj);
+ 	}
+ 	sysfs_remove_groups(&client->dev.kobj, cs_press_groups);
++	if (!IS_ERR_OR_NULL(cs->vdd))
++		regulator_put(cs->vdd);
+ }
+ 
++static const struct dev_pm_ops cs_pm_ops = {
++	SET_SYSTEM_SLEEP_PM_OPS(cs_suspend, cs_resume)
++	SET_RUNTIME_PM_OPS(cs_suspend_runtime, cs_resume_runtime, NULL)
++};
++
+ static const struct of_device_id cs_press_of_match[] = {
+ 	{ .compatible = "meizu,cs_press_m68" },
+ 	{ }
+@@ -705,6 +1520,7 @@
+ 	.driver = {
+ 		.name = "ndt",
+ 		.of_match_table = cs_press_of_match,
++		.pm = &cs_pm_ops,
+ 	},
+ 	.probe = cs_press_probe,
+ 	.remove = cs_press_remove,

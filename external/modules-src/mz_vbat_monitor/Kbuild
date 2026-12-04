@@ -1,0 +1,13 @@
+obj-m := mz_vbat_monitor.o
+
+# UBSAN stays at the kernel default (CONFIG_UBSAN=y + CONFIG_UBSAN_TRAP=y in
+# 01-evidence/m2461_stock.config): with UBSAN_TRAP the checks are inline
+# `brk #1`, never an __ubsan_handle_* import.  There is no indexed access in
+# this module, so nothing is instrumented either way -- do not turn UBSAN off
+# to influence the import list.
+UBSAN_SANITIZE_mz_vbat_monitor.o := y
+
+# The ROM log prefix contains "mz_vbat_monitor.c" (i.e. __FILE__ without a
+# directory).  An out-of-tree M= build would otherwise record the absolute
+# build path, so map the source directory away.  Codegen is unaffected.
+ccflags-y += -ffile-prefix-map=$(src)/=

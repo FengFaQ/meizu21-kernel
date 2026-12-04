@@ -1,0 +1,24 @@
+diff --git a/adreno.c b/adreno.c
+index d854644..af0108d 100644
+--- a/adreno.c
++++ b/adreno.c
+@@ -978,10 +978,15 @@ static void adreno_read_soc_code(struct kgsl_device *device)
+ 	bool internal_sku;
+ 
+ 	feature_code = max_t(int, socinfo_get_feature_code(), SOCINFO_FC_UNKNOWN);
+-	internal_sku = (((feature_code >= SOCINFO_FC_W0) &&
+-			(feature_code < SOCINFO_FC_SUBPART_RESERVE)) ||
+-			((feature_code >= SOCINFO_FC_Y0) &&
+-			(feature_code < SOCINFO_FC_INT_RESERVE)));
++	/* Stock 6.1.25 socinfo.h has no SOCINFO_FC_W0 / SOCINFO_FC_SUBPART_RESERVE;
++	 * its internal range starts at SOCINFO_FC_Y0 (0xf1) and ends before
++	 * SOCINFO_FC_INT_RESERVE. ROM's msm_kgsl.ko has no adreno_read_soc_code
++	 * symbol at all, i.e. this helper postdates the stock build. Keep the
++	 * stock-expressible half of the predicate so behaviour matches the enums
++	 * that actually exist in this tree.
++	 */
++	internal_sku = ((feature_code >= SOCINFO_FC_Y0) &&
++			(feature_code < SOCINFO_FC_INT_RESERVE));
+ 
+ 	/* Pcode is significant only for internal SKUs */
+ 	pcode = internal_sku ? max_t(int, socinfo_get_pcode(), SOCINFO_PCODE_UNKNOWN) :

@@ -1,0 +1,6 @@
+obj-m := stability_test.o
+
+# Reconstructed from ROM split BTF + disassembly (no Meizu source available).
+# See 07-verify/REBUILD-stability_test.md.
+#
+# Keep UBSAN/KASAN at kernel defaults: they are not a lever for imports here.

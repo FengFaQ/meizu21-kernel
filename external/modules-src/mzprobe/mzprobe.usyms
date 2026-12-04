@@ -1,0 +1,8 @@
+__kmalloc
+__stack_chk_fail
+_printk
+kfree
+register_kprobe
+snprintf
+strlen
+unregister_kprobe

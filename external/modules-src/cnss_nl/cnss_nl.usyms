@@ -1,0 +1,7 @@
+__this_module
+_printk
+genl_register_family
+genl_unregister_family
+memset
+of_device_is_available
+of_find_node_with_property

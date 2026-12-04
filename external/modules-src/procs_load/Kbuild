@@ -1,0 +1,12 @@
+obj-m := procs_load.o
+
+# The ROM was built with the stock vendor UBSAN configuration
+# (CONFIG_UBSAN=y, CONFIG_UBSAN_TRAP=y, CONFIG_UBSAN_BOUNDS=y,
+# CONFIG_UBSAN_LOCAL_BOUNDS=y), which this tree already has.  The
+# per_cpu_offset[cpu] accesses become inline `brk #0x5512` traps
+# (NR_CPUS=32) instead of handler imports, exactly like the ROM.
+UBSAN_SANITIZE_procs_load.o := y
+
+# ROM log strings carry "procs_load.c"/__func__ without a directory name;
+# an out-of-tree M= build would otherwise embed the absolute path.
+ccflags-y += -ffile-prefix-map=$(src)/=

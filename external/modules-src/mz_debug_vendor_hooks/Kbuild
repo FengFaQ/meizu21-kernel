@@ -1,0 +1,11 @@
+obj-m := mz_debug_vendor_hooks.o
+
+# UBSAN stays at the kernel default (CONFIG_UBSAN=y, CONFIG_UBSAN_TRAP=y,
+# CONFIG_UBSAN_BOUNDS/ARRAY_BOUNDS/LOCAL_BOUNDS=y).  The ROM body carries
+# exactly one UBSAN trap, the array bounds check of task_state_array[fls()]
+# (`cmp w8, #9 ; b.hs ; brk #0x5512` at ROM .text+0xe0/0xf4).  Keep UBSAN on
+# and do NOT turn it off to "clean up" imports.
+UBSAN_SANITIZE_mz_debug_vendor_hooks.o := y
+
+# KASAN inherited unchanged (CONFIG_KASAN_HW_TAGS=y); the ROM body contains
+# no MTE/KASAN checks.

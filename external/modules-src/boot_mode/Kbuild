@@ -1,0 +1,9 @@
+obj-m := boot_mode.o
+
+# UBSAN/KASAN inherit the kernel defaults (CONFIG_UBSAN=y with
+# CONFIG_UBSAN_TRAP=y in 01-evidence/m2461_stock.config, KASAN on) and must
+# stay that way.  The ROM body contains no __ubsan_handle_* import and no
+# `brk #1`: there is no indexed access in this module, so nothing is
+# instrumented either way.  Do not turn a sanitizer off to shape the import
+# list.
+UBSAN_SANITIZE_boot_mode.o := y

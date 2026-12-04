@@ -1,0 +1,7 @@
+archive	link_path	target
+layout.tar.gz	dataipa	src-cand-7239069
+overlay.tar.gz	overlay/inc/net/cnss2.h	../../../wlan-platform/inc/cnss2.h
+overlay.tar.gz	overlay/inc/net/cnss_utils.h	../../../wlan-platform/inc/cnss_utils.h
+overlay.tar.gz	overlay/inc/net/icnss2.h	../../../wlan-platform/inc/icnss2.h
+overlay.tar.gz	overlay/inc/net/cnss_nl.h	../../../wlan-platform/inc/cnss_nl.h
+overlay.tar.gz	overlay/inc/net/cnss_prealloc.h	../../../wlan-platform/inc/cnss_prealloc.h

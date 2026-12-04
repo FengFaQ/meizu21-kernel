@@ -1,0 +1,13 @@
+obj-m := mz_task_overtime.o
+
+# CONFIG_KASAN=y in the merged DLKM config, but the ROM body carries no
+# __asan_*/__kasan_report import; vendor DLKM disable KASAN per module.
+KASAN_SANITIZE_mz_task_overtime.o := n
+
+# UBSAN stays at the kernel default (CONFIG_UBSAN=y + UBSAN_TRAP=y).
+# The ROM contains inline `brk #0x5512` array-bounds traps and `brk #1`
+# local-bounds traps, so instrumentation must not be switched off.
+UBSAN_SANITIZE_mz_task_overtime.o := y
+
+# struct rq (rq->idle) lives in kernel/sched/sched.h, outside include/.
+ccflags-y += -I$(srctree)

@@ -1,0 +1,12 @@
+# mz_network_wakeup_hook is a composite module.  The ROM .ko is linked from
+# four translation units; only this link order reproduces the vendor .text
+# function order (and .init.text/.exit.text section placement):
+#   main   : current_process_name, mdf_get_*(), module_init/exit
+#   proc   : procfs node + seq_file snapshot
+#   hook   : netfilter/kprobe hook + rx_data store + printk
+#   kprobe : get_sk_pid() kprobe array/handlers
+obj-m := mz_network_wakeup_hook.o
+mz_network_wakeup_hook-objs := mz_network_wakeup_hook_main.o \
+			      mz_network_wakeup_hook_proc.o \
+			      mz_network_wakeup_hook_hook.o \
+			      mz_network_wakeup_hook_kprobe.o

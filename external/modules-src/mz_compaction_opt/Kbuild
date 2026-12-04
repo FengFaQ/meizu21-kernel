@@ -1,0 +1,9 @@
+obj-m := mz_compaction_opt.o
+
+# The private trace event header is included by <trace/define_trace.h> a second
+# time through TRACE_INCLUDE_PATH; out-of-tree builds need the full path.
+ccflags-y += -DMZ_TRACE_INCLUDE_PATH=$(src)
+
+# UBSAN stays at the kernel default (CONFIG_UBSAN=y + CONFIG_UBSAN_TRAP=y).
+# The ROM body has no __ubsan_handle_* import and no extra brk besides the
+# kCFI check, so no de-instrumentation is needed.

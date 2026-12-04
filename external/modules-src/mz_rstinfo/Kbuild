@@ -1,0 +1,5 @@
+obj-m := mz_rstinfo.o
+
+# The ROM body carries no KASAN instrumentation (see 07-verify/REBUILD-mz_rstinfo.md)
+KASAN_SANITIZE_mz_rstinfo.o := n
+UBSAN_SANITIZE_mz_rstinfo.o := y

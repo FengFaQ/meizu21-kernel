@@ -1,0 +1,35 @@
+#
+# rmnet_mem -- RMNET page pool / notifier base driver (Qualcomm datarmnet-ext/mem)
+#
+# Rebuilt for M2461 (SM8650, 6.1.25).  The source kept here is the vendor's
+# *obfuscated* datarmnet-ext drop (DATARMNET* symbol names, hex-escaped
+# strings, arithmetic constant macros).  The ROM .ko was built from exactly
+# that variant: its .symtab (DATARMNET291f036d31 etc.), its .modinfo
+# ("DATARMNETfb2a1a4560:gaveup per id"), all 33 import CRCs and 17 of its 18
+# function bodies reproduce bit-for-bit from these files.
+#
+# Build (out-of-tree, against the project kernel tree):
+#   make -C /work/mz-6125 M=<this dir> ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+#        KBUILD_EXTRA_SYMBOLS=/work/rmnet_mem.symvers modules
+#
+# /work/rmnet_mem.symvers is generated from the ROM rmnet_mem.ko's own
+# __ksymtab/__kcrctab (no fabricated CRCs).  It is only needed by downstream
+# modules (ipam links against rmnet_mem_get_pages_entry); this module has no
+# ROM-only imports itself.
+#
+# NOTE: the exported CRCs of the three struct-page APIs (get_pages_entry,
+# page_ref_inc_entry, put_page_entry) do not reproduce; see
+# 07-verify/REBUILD-rmnet_mem.md §8.3 (and §13.6 for the later round of
+# negative experiments).  Do not mix this .ko with the original ipam.ko or
+# with a rmnet_core.ko built against the ROM CRCs -- rebuild the consumer
+# against this module's Module.symvers.
+#
+obj-m += rmnet_mem.o
+
+# Vendor Makefile knob (kept so the compile command matches the ROM build).
+ccflags-y := $(call cc-option,-Wno-misleading-indentation)
+
+rmnet_mem-y := \
+	rmnet_mem_main.o \
+	rmnet_mem_nl.o \
+	rmnet_mem_pool.o

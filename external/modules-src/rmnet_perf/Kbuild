@@ -1,0 +1,45 @@
+#
+# rmnet_perf -- RMNET PERF TCP/UDP flow tracking (datarmnet-ext/perf)
+#
+# Rebuilt for M2461 (SM8650, 6.1.25).
+#
+# The three .c files kept here are the vendor's *obfuscated* datarmnet-ext
+# drop (/work/vendor/datarmnet-ext/perf/{rmnet_perf_main,rmnet_perf_tcp,
+# rmnet_perf_udp}.c), i.e. the exact translation units the ROM .ko was built
+# from: every DATARMNET* symbol name, .modinfo entry, all 40 import CRCs and
+# all 26 function bodies reproduce bit-for-bit from them.  The same tree also
+# carries a clean, unobfuscated copy under datarmnet-ext/src/perf/ (upstream
+# Qualcomm source); it is semantically identical but would emit non-DATARMNET
+# symbol names, so it is used only as corroboration -- not as the build input.
+#
+# include/ holds the datarmnet "core" headers the build needs
+# (rmnet_module.h -> rmnet_hook.h -> rmnet_descriptor.h -> rmnet_config.h,
+# rmnet_map.h, plus rmnet_private.h and the two perf headers).  They are the
+# real upstream headers from
+#   vendor_qcom_opensource_datarmnet @ 1c44bacd69ccc36a5c48dc7d90f8c27a4daea73a
+# (mirror: github.com/meizu-8650-kernel/vendor_qcom_opensource_datarmnet),
+# not reconstructions.  Only these 8 headers are required; no other core file
+# is compiled.
+#
+# Build (out-of-tree, against the project kernel tree):
+#   make -C /work/mz-6125 M=<this dir> ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+#        KBUILD_EXTRA_SYMBOLS=/work/rmnetperf/rmnet_core.symvers modules
+#
+# rmnet_core.symvers is generated from the ROM rmnet_core.ko's own
+# __ksymtab/__kcrctab (07-verify/rmnet_core.symvers; scripts/ko_exports.py).
+# It supplies the three provider symbols this module imports
+# (rmnet_module_hook_register, rmnet_module_hook_unregister_no_sync,
+# rmnet_perf_egress_hook1) and the "rmnet_core" name for .modinfo depends=.
+# No CRC is fabricated and the kernel tree's Module.symvers is not touched.
+#
+# -Wno-misleading-indentation is required by the obfuscated formatting; the
+# vendor Kbuild applies the same flag.
+#
+obj-m += rmnet_perf.o
+
+ccflags-y := -I$(src)/include \
+             $(call cc-option,-Wno-misleading-indentation)
+
+rmnet_perf-y := rmnet_perf_main.o \
+                rmnet_perf_tcp.o \
+                rmnet_perf_udp.o

@@ -1,0 +1,11 @@
+obj-m := mz_watermark_opt.o
+
+# UBSAN stays at the kernel default (CONFIG_UBSAN=y + CONFIG_UBSAN_TRAP=y in
+# 01-evidence/m2461_stock.config).  With UBSAN_TRAP the bounds checks become
+# inline `brk #1` and never an __ubsan_handle_* import.  This module contains no
+# indexed access, so no UBSAN code is emitted at all -- the only `brk` in the
+# ROM body is the kCFI type check (brk #0x8229) at the indirect call.
+# Do NOT turn UBSAN off to influence the import list.
+UBSAN_SANITIZE_mz_watermark_opt.o := y
+
+# KASAN is inherited unchanged; the ROM body contains no KASAN/MTE checks.

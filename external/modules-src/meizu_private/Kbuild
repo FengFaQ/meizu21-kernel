@@ -1,0 +1,13 @@
+obj-m := meizu_private.o
+meizu_private-objs := meizu_storage.o meizu_rsa.o
+
+# Keep UBSAN at the kernel default (CONFIG_UBSAN_TRAP=y): the ROM contains
+# inline `brk #0x1` / `brk #0x5512` traps from array-bounds instrumentation
+# (montMul, RSA_verify, sd_partition_rw), so the code must stay instrumented.
+UBSAN_SANITIZE := y
+
+# __FILE__ recorded in __bug_table for the BUG() in sd_partition_rw() is
+# "MZkernelLib/kversion-6.1/slot/meizu_storage.c" in the ROM; map our build
+# directory onto that prefix.  Codegen is unaffected.
+ccflags-y += -ffile-prefix-map=$(src)/=MZkernelLib/kversion-6.1/slot/
+

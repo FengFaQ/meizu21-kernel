@@ -1,0 +1,29 @@
+#
+# btpower -- Qualcomm MSM Bluetooth power control driver
+#
+# Source: meizu-8650-kernel/vendor_qcom_opensource_bt-kernel
+#         commit 245f899293a62de06caf509ff0740f278168191d
+#         ("bt-kernel: add configuration for special bt kiwi")
+#         pwr/btpower.c (1,683 lines, 45,955 B) sha256 da28d42e...cc83c4
+#         include/btpower.h sha256 df2f656a...be090
+#
+# The ROM .ko was built from exactly this blob: all 19 function sizes and
+# 8848/8848 B of function bytes reproduce, and 23/24 SHF_ALLOC sections are
+# byte-identical (only .note.gnu.build-id differs).
+#
+# CONFIG_BT_HW_SECURE_DISABLE=y is not guesswork: ROM's perisec_cnss_bt_hw_
+# disable_check is the real 0x230-byte SMCinvoke implementation (not the
+# 8-byte stub) and imports get_client_env_object.  All other vendor knobs are
+# off: no CONFIG_BT_SLIM (no slimbus imports), no CONFIG_MSM_BT_OOBS (no
+# host-wake ISR symbols), no CONFIG_FMD_ENABLE (5.10/15.0 feature, absent from
+# this 6.1-era file).
+#
+# Build (out-of-tree, against the project kernel tree):
+#   make -C /work/mz-6125 M=<this dir> ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+#        KBUILD_EXTRA_SYMBOLS=/work/btpower/providers.symvers modules
+#
+obj-m := btpower.o
+
+ccflags-y += -I$(src)
+ccflags-y += -I/work/vendor/vendor_qcom_opensource_securemsm-kernel/include
+ccflags-y += -DCONFIG_BT_HW_SECURE_DISABLE

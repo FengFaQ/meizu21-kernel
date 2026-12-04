@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m := mz_qbt_handler.o
+mz_qbt_handler-y := qbt_handler.o meizu_qbt.o meizu_qbt_geometry.o
