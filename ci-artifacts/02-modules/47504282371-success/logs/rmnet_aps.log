@@ -1,0 +1,15 @@
+# module=rmnet_aps kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_aps rmnet_aps.ko KBUILD_EXTRA_SYMBOLS=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/rmnet_core.symvers
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_aps/rmnet_aps_genl.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_aps/rmnet_aps_main.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_aps/rmnet_aps.mod' is up to date.
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_aps/rmnet_aps.o
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_aps/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_aps/rmnet_aps.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_aps/rmnet_aps.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_aps/rmnet_aps.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=2.4s rc=0

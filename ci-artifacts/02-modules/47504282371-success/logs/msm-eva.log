@@ -1,0 +1,40 @@
+# module=msm-eva kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/private-o/msm-eva ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm msm-eva.ko EVA_ROOT=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm CONFIG_ARCH_PINEAPPLE=y KCFLAGS=-UCONFIG_MSM_MMRM -I/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/fastrpc-dsp/include/linux -I/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/fastrpc-dsp/include/uapi module_scmversion= KBUILD_EXTRA_SYMBOLS=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/synx_driver.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/frpc-adsprpc.symvers
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/private-o/msm-eva'
+within KBUILD file KBUILD_EXTRA_SYMBOLS = /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/synx_driver.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/frpc-adsprpc.symvers
+within KBUILD file CONFIG_ARCH_PINEAPPLE = y
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/cvp.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/msm_cvp_ioctl.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/msm_cvp_platform.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/msm_cvp_common.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/msm_cvp_core.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/msm_cvp.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/cvp_smem.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/msm_cvp_debug.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/msm_cvp_res_parse.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/cvp_dump.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/cvp_hfi.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/hfi_response_handler.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/hfi_packetization.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/cvp_core_hfi.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/msm_cvp_clocks.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/msm_cvp_dsp.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/msm_cvp_buf.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/msm_cvp_synx.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/cvp_fw_load.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/cvp_power.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/vm/cvp_vm_main.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/vm/cvp_vm_msgq.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/msm-eva.mod' is up to date.
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/eva/vm/cvp_vm_resource.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/msm-eva.o
+within KBUILD file KBUILD_EXTRA_SYMBOLS = /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/synx_driver.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/frpc-adsprpc.symvers
+within KBUILD file CONFIG_ARCH_PINEAPPLE = y
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/msm-eva.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/msm-eva.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/eva-msm/msm/msm-eva.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/private-o/msm-eva'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=8.4s rc=0

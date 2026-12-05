@@ -1,0 +1,12 @@
+# module=cnss_prealloc kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss_prealloc cnss_prealloc.ko WLAN_PLATFORM_ROOT=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform module_scmversion= CONFIG_ARCH_PINEAPPLE=y KCFLAGS=-I/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/overlay/inc
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss_prealloc/cnss_prealloc.o
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss_prealloc/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss_prealloc/cnss_prealloc.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss_prealloc/cnss_prealloc.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss_prealloc/cnss_prealloc.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=2.1s rc=0

@@ -1,0 +1,16 @@
+# module=ipclite kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/synx-kernel/msm synx/ipclite.ko SYNX_ROOT=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/synx-kernel CONFIG_ARCH_PINEAPPLE=y
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+within KBUILD file KBUILD_EXTRA_SYMBOLS = 
+within KBUILD file CONFIG_ARCH_PINEAPPLE = y
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/synx-kernel/msm/synx/ipclite.o
+within KBUILD file KBUILD_EXTRA_SYMBOLS = 
+within KBUILD file CONFIG_ARCH_PINEAPPLE = y
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/synx-kernel/msm/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/synx-kernel/msm/synx/ipclite.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/synx-kernel/msm/synx/ipclite.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/synx-kernel/msm/synx/ipclite.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=2.5s rc=0
