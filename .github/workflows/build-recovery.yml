@@ -29,6 +29,14 @@ on:
         description: '上游预编译 blobs 来源设备树 ref'
         type: string
         default: 'twrp-16'
+  # push 触发：改动本工作流或构建脚本（如 gh-retry.sh）时自动重跑，
+  # 便于在无需手动 dispatch 的情况下验证修复（recovery 编译量大，默认不随每次 push 触发）。
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-recovery.yml'
+      - '.github/scripts/**'
+      - 'device/meizu/m2461/**'
 
 permissions:
   contents: write
