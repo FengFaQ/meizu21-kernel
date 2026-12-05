@@ -1,0 +1,22 @@
+# module=cnss2 kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss2 cnss2.ko WLAN_PLATFORM_ROOT=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform module_scmversion= CONFIG_ARCH_PINEAPPLE=y KCFLAGS=-I/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/overlay/inc -DCONFIG_MHI_BUF_LEN=0x8000 -DCONFIG_CNSS2_QMI=1 -DCONFIG_CNSS_OUT_OF_TREE=1 -DCONFIG_CNSS_HW_SECURE_DISABLE=1 -DCONFIG_CNSS_HW_SECURE_SMEM=1 -DCONFIG_CNSS2_SSR_DRIVER_DUMP=1 -DCONFIG_CNSS2_SMMU_DB_SUPPORT=1 -I/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smcinvoke -I/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/linux -I/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/include/linux -I/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/include/uapi/linux KBUILD_EXTRA_SYMBOLS=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/cnss_utils.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/wlan_firmware_service.symvers
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss2/main.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss2/bus.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss2/debug.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss2/pci.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss2/power.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss2/genl.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss2/qmi.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss2/coexistence_service_v01.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss2/cnss2.mod' is up to date.
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss2/pci_qcom.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss2/cnss2.o
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss2/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss2/cnss2.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss2/cnss2.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss2/cnss2.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=7.4s rc=0

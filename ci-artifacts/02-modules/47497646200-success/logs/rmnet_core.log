@@ -1,0 +1,77 @@
+# module=rmnet_core kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core rmnet_core.ko DATAIPA_ROOT=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/src-cand-7239069 RMNETMEM_ROOT=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_mem RMNET_SRC_TAG=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core KBUILD_EXTRA_SYMBOLS=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/ipam.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/rmnet_ctl.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/rmnet_mem.symvers
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_config.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_descriptor.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_genl.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_handlers.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_map_command.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_map_data.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_module.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_vnd.o
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_map_command.c:43:6: warning: variable 'ip_family' set but not used [-Wunused-but-set-variable]
+   43 |         u16 ip_family;
+      |             ^
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_map_command.c:44:6: warning: variable 'fc_seq' set but not used [-Wunused-but-set-variable]
+   44 |         u16 fc_seq;
+      |             ^
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_map_command.c:45:6: warning: variable 'qos_id' set but not used [-Wunused-but-set-variable]
+   45 |         u32 qos_id;
+      |             ^
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_genl.c:95:6: warning: variable 'tx_bytes' set but not used [-Wunused-but-set-variable]
+   95 |         u64 tx_bytes = 0;
+      |             ^
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_genl.c:348:6: warning: variable 'is_req_valid' set but not used [-Wunused-but-set-variable]
+  348 |         int is_req_valid = 0;
+      |             ^
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_genl.c:395:6: warning: variable 'is_req_valid' set but not used [-Wunused-but-set-variable]
+  395 |         int is_req_valid = 0;
+      |             ^
+3 warnings generated.
+3 warnings generated.
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_descriptor.c:394:6: warning: variable 'ip_family' set but not used [-Wunused-but-set-variable]
+  394 |         u16 ip_family;
+      |             ^
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_descriptor.c:395:6: warning: variable 'fc_seq' set but not used [-Wunused-but-set-variable]
+  395 |         u16 fc_seq;
+      |             ^
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_descriptor.c:396:6: warning: variable 'qos_id' set but not used [-Wunused-but-set-variable]
+  396 |         u32 qos_id;
+      |             ^
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/dfc_qmap.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/dfc_qmi.o
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_handlers.c:280:25: warning: variable 'head_skb' set but not used [-Wunused-but-set-variable]
+  280 |         struct sk_buff *skbn, *head_skb;
+      |                                ^
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/qmi_rmnet.o
+3 warnings generated.
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/wda_qmi.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_ll.o
+1 warning generated.
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_ll_ipa.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_qmap.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_ll_qmap.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_core.mod' is up to date.
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_ll_ipa.c:76:44: warning: format specifies type 'unsigned int' but the argument has type 'uintptr_t' (aka 'unsigned long') [-Wformat]
+   76 |                 pr_err("%s: invalid arg %u\n", __func__, (uintptr_t)arg);
+      |                                         ~~               ^~~~~~~~~~~~~~
+      |                                         %lu
+/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src/include/linux/printk.h:500:33: note: expanded from macro 'pr_err'
+  500 |         printk(KERN_ERR pr_fmt(fmt), ##__VA_ARGS__)
+      |                                ~~~     ^~~~~~~~~~~
+/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src/include/linux/printk.h:457:60: note: expanded from macro 'printk'
+  457 | #define printk(fmt, ...) printk_index_wrap(_printk, fmt, ##__VA_ARGS__)
+      |                                                     ~~~    ^~~~~~~~~~~
+/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src/include/linux/printk.h:429:19: note: expanded from macro 'printk_index_wrap'
+  429 |                 _p_func(_fmt, ##__VA_ARGS__);                           \
+      |                         ~~~~    ^~~~~~~~~~~
+1 warning generated.
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_core.o
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_core.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_core.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_core/rmnet_core.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=11.8s rc=0
