@@ -121,8 +121,12 @@ cmd_file() {
   die "下载失败: $url"
 }
 
-case "${1:-}" in
-  git)  shift; [ $# -ge 2 ] || die "用法: gh-retry git <dir> <owner/repo> [参数…]"; cmd_git "$@" ;;
-  file) shift; [ $# -eq 2 ] || die "用法: gh-retry file <url> <dest>"; cmd_file "$@" ;;
-  *) die "未知子命令: ${1:-（空）}；用法: gh-retry git|file …" ;;
-esac
+# 仅当作为脚本直接执行时才进入主入口；被 `source`/`. ` 加载时只提供函数定义，
+# 不解析参数（避免 source 时 $1 为空而误报「未知子命令」）。
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  case "${1:-}" in
+    git)  shift; [ $# -ge 2 ] || die "用法: gh-retry git <dir> <owner/repo> [参数…]"; cmd_git "$@" ;;
+    file) shift; [ $# -eq 2 ] || die "用法: gh-retry file <url> <dest>"; cmd_file "$@" ;;
+    *) die "未知子命令: ${1:-（空）}；用法: gh-retry git|file …" ;;
+  esac
+fi

@@ -80,7 +80,12 @@ supported.patchlevels=
 supported.vendorpatchlevels=
 '; }
 
-BLOCK=boot
+# 魅族 21 的 boot 分区在 recovery.fstab 中明确为
+# /dev/block/bootdevice/by-name/boot（raw emmc，无 slotselect，A-only）。
+# 直接给完整路径走 ak3-core.sh 的 /dev/* 分支，避免其 plistboot 遍历
+# （boot/BOOT/LNX/… 名字）在 UEFI 设备的 by-name 下匹配不到而报
+# "Unable to determine boot partition"。若真机该软链接缺失，仍会报错。
+BLOCK=/dev/block/bootdevice/by-name/boot
 IS_SLOT_DEVICE=0
 RAMDISK_COMPRESSION=auto
 PATCH_VBMETA_FLAG=auto
