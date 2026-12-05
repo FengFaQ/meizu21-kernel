@@ -1,0 +1,6 @@
+workflow: 01-kernel
+run_id: 47483931377
+conclusion: failure
+sha: 7b7e7eec823f3f4b2e68cba112fe50b69c158caa
+time: 2026-12-05T05:49:29Z
+files: 7
