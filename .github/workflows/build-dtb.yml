@@ -1,10 +1,24 @@
 name: 03 · 设备树 / DTB 编译
 
-# 魅族 21 运行时设备树 dt/m2461-flyme12.6-v2.dts 的独立编译与校验。
+# 魅族 21 运行时设备树的独立编译与校验。两个 job：
 #
-# 该 DTS 来源于对原厂 dtb 的脱敏反编译重编，构建脚本 cold-build.sh 会逐字节
-# 比对 899,323 B / sha256 f5dd706d…b8d1。本工作流用内核自带的 dtc（与
-# cold-build.sh 同一来源）编译并做同样的校验，保证 DTS 没有被意外改动。
+#   dtb       — Flyme 12.6 运行时树 dt/m2461-flyme12.6-v2.dts。
+#               保留自 cold-build.sh 的**逐字节**基线（899,323 B / sha256 f5dd706d…b8d1），
+#               作为回归项：它证明 12.6 的 DTS 没有被任何改动波及。
+#
+#   dtb-12.7  — Flyme 12.7 运行时树 dt/12.7/m2461-flyme12.7-v2.dts。
+#               该树由「12.7 vendor_boot FDT#2（Pineapple v2 基础树）+ dtbo #13
+#               （M2461 MP overlay）」按 fdtoverlay 语义重建，因此**不做逐字节比对**：
+#               dtc 版本差异会改变字符串表布局，字节数会漂移。改为结构断言
+#               （dt/12.7/check-runtime-dtb.py）：magic、根 model/compatible、
+#               qcom,msm-id 第二元素 = 0x20000、meizu,board-id 首元素 = 0x0、
+#               phandle 唯一且引用可解析、魅族板级节点存在。
+#               同时用 dt/12.7/verify-artifacts.py 逐字节校验从原厂镜像提取的
+#               不可再生输入（2 块基础 FDT + 16 条 M2461 overlay）。
+#
+# 为什么 12.7 不能硬编码字节数：12.6 的 899,323 B 是「内核自带 dtc」这一特定版本的
+# 产物；同一份 DTS 换 dtc 版本会得到不同字节数。结构断言跨 dtc 版本稳定，
+# 且能抓住真正会出问题的回归（选错 stepping、选错 overlay、丢板级节点）。
 
 on:
   workflow_dispatch:
@@ -26,17 +40,21 @@ defaults:
     shell: bash
 
 env:
-  DTS: dt/m2461-flyme12.6-v2.dts
-  DTB: m2461-flyme12.6-v2.dtb
-  EXPECT_BYTES: '899323'
-  EXPECT_SHA: f5dd706d325275f5f4181f03229f103746ea4d02b97b5cd54e7e9daaf4a7b8d1
   DEFCONFIG: m2461_defconfig
 
 jobs:
+  # ------------------------------------------------------------------
+  # Flyme 12.6：逐字节回归基线（不要改这里的常量，改了就失去回归意义）
+  # ------------------------------------------------------------------
   dtb:
-    name: 编译并校验 DTB
+    name: 编译并校验 DTB (12.6 逐字节)
     runs-on: ubuntu-22.04
     timeout-minutes: 60
+    env:
+      DTS: dt/m2461-flyme12.6-v2.dts
+      DTB: m2461-flyme12.6-v2.dtb
+      EXPECT_BYTES: '899323'
+      EXPECT_SHA: f5dd706d325275f5f4181f03229f103746ea4d02b97b5cd54e7e9daaf4a7b8d1
     steps:
       - name: 获取源码
         uses: actions/checkout@v4
@@ -101,3 +119,86 @@ jobs:
           chmod +x .github/scripts/ci-publish.sh
           .github/scripts/ci-publish.sh ci-out \
             "03-dtb" "${{ github.run_id }}" "${{ job.status }}"
+
+  # ------------------------------------------------------------------
+  # Flyme 12.7：结构断言（不依赖字节布局）
+  # ------------------------------------------------------------------
+  dtb-12.7:
+    name: 编译并校验 DTB (12.7 结构断言)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      DTS: dt/12.7/m2461-flyme12.7-v2.dts
+      DTB: m2461-flyme12.7-v2.dtb
+      # 仅供参考的尺寸提示（本机重建时的观测值），不作为失败条件
+      EXPECT_BYTES: '900221'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - name: 获取源码
+        uses: actions/checkout@v4
+
+      - name: 安装依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            build-essential bc bison flex libelf-dev dwarves python3 wget
+
+      - name: 校验从原厂镜像提取的二进制输入
+        run: |
+          set -e
+          python3 dt/12.7/verify-artifacts.py dt/12.7
+
+      - name: 构建内核自带 dtc
+        run: |
+          set -e
+          ROOT=$PWD/.dtb-work
+          make -C kernel/src O="$ROOT" ARCH=arm64 "${DEFCONFIG}" >/dev/null
+          make -C kernel/src O="$ROOT" ARCH=arm64 scripts_dtc
+          ls -l "$ROOT/scripts/dtc/dtc"
+          "$ROOT/scripts/dtc/dtc" --version
+          echo "DTC=$ROOT/scripts/dtc/dtc" >> "$GITHUB_ENV"
+
+      - name: 编译 12.7 DTB
+        run: |
+          set -e
+          mkdir -p dist
+          "$DTC" -I dts -O dtb -o "dist/$DTB" "$DTS"
+          BYTES=$(stat -c %s "dist/$DTB")
+          SHA=$(sha256sum "dist/$DTB" | cut -d' ' -f1)
+          echo "生成: $BYTES 字节 / $SHA"
+          echo "（提示：本机重建观测值 $EXPECT_BYTES 字节，差异来自 dtc 版本，不判失败）"
+          echo "$BYTES" > dist/$DTB.bytes
+          echo "$SHA" > dist/$DTB.sha256
+
+      - name: 结构断言（model / msm-id / board-id / phandle / 板级节点）
+        run: |
+          set -e
+          python3 dt/12.7/check-runtime-dtb.py "dist/$DTB" --expect-bytes "$EXPECT_BYTES"
+
+      - name: 导出反编译文本（便于审阅）
+        if: always()
+        run: |
+          if [ -f "dist/$DTB" ]; then
+            "$DTC" -I dtb -O dts -o "dist/m2461-flyme12.7-v2.decompiled.dts" "dist/$DTB" || true
+            wc -l "dist/m2461-flyme12.7-v2.decompiled.dts" || true
+          fi
+
+      - name: 上传 DTB
+        uses: actions/upload-artifact@v4
+        with:
+          name: dtb-12.7-${{ github.sha }}
+          path: dist/*
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: 发布到 ci-artifacts 分支
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p ci-out
+          cp -f dist/* ci-out/ 2>/dev/null || true
+          ls -la ci-out/ 2>/dev/null || true
+          chmod +x .github/scripts/ci-publish.sh
+          .github/scripts/ci-publish.sh ci-out \
+            "03-dtb-12.7" "${{ github.run_id }}" "${{ job.status }}"

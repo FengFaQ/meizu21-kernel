@@ -66,6 +66,12 @@ recovery.img
 # ---- Text data that must stay tracked ----
 !dt/*.dts
 !dt/**/*.dts
+# dt/12.7/ 的 .dtb 是**只读溯源输入**（从原厂 vendor_boot.img / dtbo.img 提取），
+# 不可再生：没有它们，dt/12.7/tools/rebuild.py 无法复现运行时 DTS。
+# 全部 16 个文件合计 8.3 MB，用 MANIFEST.tsv 做逐字节校验，故随仓库分发。
+# 注意：上面全局的 *.dtb 规则仍适用于其它目录，这里只开 dt/ 下的例外。
+!dt/*.dtb
+!dt/**/*.dtb
 !patches/**/*.patch
 !docs/**/*.md
 !*.md

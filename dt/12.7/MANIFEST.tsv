@@ -1,0 +1,62 @@
+# Flyme 12.7 设备树来源清单 / Flyme 12.7 device-tree provenance manifest
+# 生成: 由原厂镜像只读提取, 未修改任何字节。
+#
+# [BASE] vendor_boot.img 的 dtb 段 = 两个 FDT 顺序拼接 (共 1,171,449 B)
+#   sha256 c2287904d777fe86bdb2723ba70d53c4df7102bd7e250d16d835d256a59f6e0c
+#   FDT#1 @0       totalsize 587384  model "... Pineapple SoC"    qcom,msm-id <0x22d 0x10000>
+#   FDT#2 @587384  totalsize 584065  model "... Pineapple v2 SoC" qcom,msm-id <0x22d 0x20000>
+#
+# [BOARD] dtbo.img (25,165,824 B) 大端 header:
+#   magic 0xd7b7ab1e total 14651940 header_size 32 entry_size 32 count 40
+#   entries_off 32 page_size 4096 version 0
+#   每条 entry 为 4 个大端 u32 (size, offset, id, rev), 40 条全部是 FDT overlay。
+#   board-id 首元素 0x0 的 16 条 (M2461) 已提取到本目录, 其余 24 条属于
+#   M2469 (0x2/*)、M2481 (0x1/*)、EVB (0x3/0x0), 不属于本机型, 未提取。
+#
+# 列: index  file  bytes  sha256  meizu,board-id  qcom,msm-id  fragments  model
+index	file	bytes	sha256	meizu,board-id	qcom,msm-id	fragments	model
+SRC	vendor_boot-12.7.dtb	1171449	c2287904d777fe86bdb2723ba70d53c4df7102bd7e250d16d835d256a59f6e0c	-	-	-	(vendor_boot dtb 段 = FDT#1 + FDT#2)
+BASE-1	base-fdt1-pineapple.dtb	587384	e5970fd3fbad6d520b0b56e7d99d7559399082a13f684b0e0aab34a9fbb9ed31	0x0 0x0	0x22d 0x10000	-	Qualcomm Technologies, Inc. Pineapple SoC
+BASE-2	base-fdt2-pineapple-v2.dtb	584065	f48f48c4255734be8a88c607f6e90a3eb782edab2e1cd69919cb727b0fd635ea	0x0 0x0	0x22d 0x20000	-	Qualcomm Technologies, Inc. Pineapple v2 SoC
+0	overlay-m2461-b1-v1.dtb	389980	9948b78ccb9442c53ad6652c977e238252d987dc5909824adede3ab4d5459abd	0x0 0x1	0x22d 0x10000 0x241 0x10000	92	Meizu M2461 B1(Pineapple MTP) meizu,board-id = <0x0 0x1>
+1	overlay-m2461-b1-v2.dtb	389980	b3efe842bdd167afd1fa32beb07c72c896eb3d3548fe9e2b88ca2e06a72c3b5a	0x0 0x1	0x22d 0x20000 0x241 0x20000	92	Meizu M2461 B1(Pineapple MTP) meizu,board-id = <0x0 0x1>
+2	overlay-m2461-b1.1-v1.dtb	390985	7a1040ca6de0ff8c3de006b94dcd91306e3c6e116eece67fea02f220e4d7b6c5	0x0 0x2	0x22d 0x10000 0x241 0x10000	94	Meizu M2461 B1.1(Pineapple MTP) meizu,board-id = <0x0 0x2>
+3	overlay-m2461-b1.1-v2.dtb	390985	5febfd70c55a501253370dd7264be14982667eed6eb38526e30396f22326e8f6	0x0 0x2	0x22d 0x20000 0x241 0x20000	94	Meizu M2461 B1.1(Pineapple MTP) meizu,board-id = <0x0 0x2>
+4	overlay-m2461-b2-v1.dtb	391162	4a163a29c0a744944516d568e836ef3450cfb1d9c6cf243c53c5feca695b3367	0x0 0x3	0x22d 0x10000 0x241 0x10000	94	Meizu M2461 B2(Pineapple MTP) meizu,board-id = <0x0 0x3>
+5	overlay-m2461-b2-v2.dtb	391162	f89777e38234c300e44ae07e77626057367e9551503ffe740192f1f0c3f59a44	0x0 0x3	0x22d 0x20000 0x241 0x20000	94	Meizu M2461 B2(Pineapple MTP) meizu,board-id = <0x0 0x3>
+6	overlay-m2461-b2.1-v1.dtb	391162	28ff962a404de40656271a3343d028365fc61c0bc439a35f757a1a8509e515d0	0x0 0x4	0x22d 0x10000 0x241 0x10000	94	Meizu M2461 B2.1(Pineapple MTP) meizu,board-id = <0x0 0x4>
+7	overlay-m2461-b2.1-v2.dtb	391162	d2c4370465d35e9a09a65654031285f26507faf1648c5d0b1f02f77f7eef7908	0x0 0x4	0x22d 0x20000 0x241 0x20000	94	Meizu M2461 B2.1(Pineapple MTP) meizu,board-id = <0x0 0x4>
+8	overlay-m2461-b3-v1.dtb	391162	d46812c2889b446ff1beb3cbdf7fdfc1f8b4750f3fd6f2f3d1ad143fd1cc5507	0x0 0x5	0x22d 0x10000 0x241 0x10000	94	Meizu M2461 B3(Pineapple MTP) meizu,board-id = <0x0 0x5>
+9	overlay-m2461-b3-v2.dtb	391162	983fc5f017b1edcd1a7b3f5d61a23eeb37141c1a381fbee401e711d6e801a386	0x0 0x5	0x22d 0x20000 0x241 0x20000	94	Meizu M2461 B3(Pineapple MTP) meizu,board-id = <0x0 0x5>
+10	overlay-m2461-b3.1-v1.dtb	391162	e53697c3e2dfbb4e9d739e78e776288dc183edd6d9d619bd02e4f926ab86d305	0x0 0x6	0x22d 0x10000 0x241 0x10000	94	Meizu M2461 B3.1(Pineapple MTP) meizu,board-id = <0x0 0x6>
+11	overlay-m2461-b3.1-v2.dtb	391162	0527383e8b101e4f6bec7fc7ac632329affa3daeed68913b6872f610654da280	0x0 0x6	0x22d 0x20000 0x241 0x20000	94	Meizu M2461 B3.1(Pineapple MTP) meizu,board-id = <0x0 0x6>
+12	overlay-m2461-mp-v1.dtb	391162	1300f702011785facb84edb02470d5bdffaf9f759460bfcef9c8230ae7f35ea7	0x0 0xf	0x22d 0x10000 0x241 0x10000	94	Meizu M2461 MP(Pineapple MTP) meizu,board-id = <0x0 0xf>
+13	overlay-m2461-mp-v2.dtb	391162	77986e04f358ff89212e19087a488ac27005bd41a778a156249826537ed84b2f	0x0 0xf	0x22d 0x20000 0x241 0x20000	94	Meizu M2461 MP(Pineapple MTP) meizu,board-id = <0x0 0xf>
+14	overlay-m2461-npi-v1.dtb	391162	24f47aff3d5a35d4fb45fbcc90913b18947b435ed2267acb267b6d479a1904b2	0x0 0x7	0x22d 0x10000 0x241 0x10000	94	Meizu M2461 NPI(Pineapple MTP) meizu,board-id = <0x0 0x7>
+15	overlay-m2461-npi-v2.dtb	391162	3286204fea39ce47885f6f44b410fe87ecb3126cbdf10f95ab591afbeb8b8681	0x0 0x7	0x22d 0x20000 0x241 0x20000	94	Meizu M2461 NPI(Pineapple MTP) meizu,board-id = <0x0 0x7>
+
+# 未提取的 24 条 (仅供核对, 未落盘):
+#   #16  387337 B  meizu,board-id <0x2 0x1>  Meizu M2469 B0(Pineapple MTP) meizu,board-id = <0x2 0x1>
+#   #17  387337 B  meizu,board-id <0x2 0x1>  Meizu M2469 B0(Pineapple MTP) meizu,board-id = <0x2 0x1>
+#   #18  85666 B  meizu,board-id <0x2 0x2>  Meizu M2469 B1(Pineapple MTP) meizu,board-id = <0x2 0x2>
+#   #19  85666 B  meizu,board-id <0x2 0x2>  Meizu M2469 B1(Pineapple MTP) meizu,board-id = <0x2 0x2>
+#   #20  82225 B  meizu,board-id <0x2 0x3>  Meizu M2469 B2(Pineapple MTP) meizu,board-id = <0x2 0x3>
+#   #21  82225 B  meizu,board-id <0x2 0x3>  Meizu M2469 B2(Pineapple MTP) meizu,board-id = <0x2 0x3>
+#   #22  408742 B  meizu,board-id <0x1 0x1>  Meizu M2481 B1(Pineapple MTP) meizu,board-id = <0x1 0x1>
+#   #23  408742 B  meizu,board-id <0x1 0x1>  Meizu M2481 B1(Pineapple MTP) meizu,board-id = <0x1 0x1>
+#   #24  409763 B  meizu,board-id <0x1 0x2>  Meizu M2481 B1.1(Pineapple MTP) meizu,board-id = <0x1 0x2>
+#   #25  409763 B  meizu,board-id <0x1 0x2>  Meizu M2481 B1.1(Pineapple MTP) meizu,board-id = <0x1 0x2>
+#   #26  411771 B  meizu,board-id <0x1 0x3>  Meizu M2481 B2(Pineapple MTP) meizu,board-id = <0x1 0x3>
+#   #27  411771 B  meizu,board-id <0x1 0x3>  Meizu M2481 B2(Pineapple MTP) meizu,board-id = <0x1 0x3>
+#   #28  412320 B  meizu,board-id <0x1 0x4>  Meizu M2481 B2.1(Pineapple MTP) meizu,board-id = <0x1 0x4>
+#   #29  412320 B  meizu,board-id <0x1 0x4>  Meizu M2481 B2.1(Pineapple MTP) meizu,board-id = <0x1 0x4>
+#   #30  410407 B  meizu,board-id <0x1 0x5>  Meizu M2481 B3(Pineapple MTP) meizu,board-id = <0x1 0x5>
+#   #31  410407 B  meizu,board-id <0x1 0x5>  Meizu M2481 B3(Pineapple MTP) meizu,board-id = <0x1 0x5>
+#   #32  410407 B  meizu,board-id <0x1 0x6>  Meizu M2481 B3.1(Pineapple MTP) meizu,board-id = <0x1 0x6>
+#   #33  410407 B  meizu,board-id <0x1 0x6>  Meizu M2481 B3.1(Pineapple MTP) meizu,board-id = <0x1 0x6>
+#   #34  410407 B  meizu,board-id <0x1 0xf>  Meizu M2481 MP(Pineapple MTP) meizu,board-id = <0x1 0xf>
+#   #35  410407 B  meizu,board-id <0x1 0xf>  Meizu M2481 MP(Pineapple MTP) meizu,board-id = <0x1 0xf>
+#   #36  410407 B  meizu,board-id <0x1 0x7>  Meizu M2481 NPI(Pineapple MTP) meizu,board-id = <0x1 0x7>
+#   #37  410407 B  meizu,board-id <0x1 0x7>  Meizu M2481 NPI(Pineapple MTP) meizu,board-id = <0x1 0x7>
+#   #38  357925 B  meizu,board-id <0x3 0x0>  Meizu EVB(Pineapple MTP) meizu,board-id = <0x3 0x0>
+#   #39  357925 B  meizu,board-id <0x3 0x0>  Meizu EVB(Pineapple MTP) meizu,board-id = <0x3 0x0>

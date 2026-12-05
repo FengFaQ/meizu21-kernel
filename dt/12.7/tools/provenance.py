@@ -1,0 +1,82 @@
+"""dt/12.7/m2461-flyme12.7-v2.dts 的三段注释(与树内容分离, 便于 rebuild.py 重生成)。
+
+HEADER/ROOTNOTE 位于 `/ {` 之前, TRAILER 位于文件末尾。注释里引用的字节数与
+sha256 由 dt/12.7/verify-artifacts.py 与 MANIFEST.tsv 保证; 改流程时同步改这里。
+"""
+
+HEADER = (
+    '/*\n'
+    ' * m2461-flyme12.7-v2.dts — MEIZU 21 (M2461) Flyme 12.7 运行时设备树(合成后的完整树)\n'
+    ' * 生成: dt/12.7/ 重建流程 (python, 见本文件末尾 [重建]) · 2026-12-06\n'
+    ' *\n'
+    ' * 来源(两份真实 DTB, 只读, 未改任何硬件值):\n'
+    ' * [BASE]  dt/12.7/base-fdt2-pineapple-v2.dtb  (584,065 B; vendor_boot 的 1,171,449 B DTB 段里的第 2 个 FDT @587384)\n'
+    ' * ← 高通官方 Pineapple v2 基础完整树(3593 节点, model "Qualcomm Technologies, Inc. Pineapple v2 SoC")\n'
+    ' * [BOARD] dt/12.7/overlay-m2461-mp-v2.dtb  (原厂 dtbo.img 第 13 条 entry)\n'
+    ' * ← 魅族 M2461 MP 板级 DTB(model "Meizu M2461 MP(Pineapple MTP) meizu,board-id = <0x0 0xf>")\n'
+    ' *\n'
+    ' * 合成方式(bootloader overlay 语义, 非臆造):\n'
+    ' * * 板级 DTB 是 94 个 fragment 的 overlay; 每个 fragment 的 target = <0xffffffff> 是\n'
+    ' * apply-time 占位 phandle, 真实目标由该 DTB 的 __fixups__ 条目\n'
+    ' * (如 soc = "/fragment@48:target:0\\0...") 指向**基础树 __symbols__ 符号**\n'
+    ' * (soc=/soc, spmi_bus=/soc/qcom,spmi@c42d000, thermal_zones=/soc/thermal-zones, ...)。\n'
+    ' * * 本流程按同一语义把 fragment 体依次合并进基础树(同名节点递归合并, 同名属性覆盖,\n'
+    ' * 新属性/子节点追加末尾 —— 与 fdtoverlay/libufdt 行为一致), 得到运行时设备树。\n'
+    ' * * overlay 内 501 个 phandle(0x1..0x1f5)经 delta = max(base phandle) = 0x5f8 重编号为\n'
+    ' * 0x5f9..0x7ed; 384 处 __local_fixups__ 偏移与 403 处 __fixups__ 引用一并落到最终值。\n'
+    ' * * 94 个 fragment 全部解析成功(__fixups__ 199 个符号在基础树 __symbols__ 中 0 缺失)。\n'
+    ' *\n'
+    ' * Flyme 12.7 vs 12.6 的变化(见 dt/12.7/DIFF-12.6-12.7.md):\n'
+    ' * * 节点集合完全相同(4978 节点, 0 增 0 删), 属性内容 0 处功能差异;\n'
+    ' * * 仅 47 处 phandle 数值重编号 + 2 处 /soc、/soc/pinctrl@f000000 的子节点顺序差异。\n'
+    ' * * 因此 12.7 的 CI 校验不再逐字节比对, 改为 model/msm-id/board-id 结构断言。\n'
+    ' *\n'
+    ' * 本文件不含: 板级 DTB 根上的 model/compatible/qcom,msm-id/qcom,board-id/meizu,board-id\n'
+    ' * (dt_table 选择标签, overlay 语义不写入运行时树; 原值见下方注释) [MEDIUM CONFIDENCE]。\n'
+    ' * /bootinfo 节点由 bootloader 运行时注入(静态 42 个 DTB 均无) [KNOWN]。\n'
+    ' *\n'
+    ' * 置信度: [KNOWN]=磁盘实证 [HIGH]=多源一致 [MEDIUM]=单源/推断 [LOW]/[UNRESOLVED]=见报告\n'
+    ' * 遗留: dtc 1.7.0 对部分 reg 长度告警(reg_format), 属原厂 dtbtool/dtc 写法, 保留原样。\n'
+    ' */'
+)
+
+ROOTNOTE = (
+    '/*\n'
+    ' * 根属性(含 #address-cells/#interrupt-cells/interrupt-controller)来自基础树 [BASE] [KNOWN]\n'
+    ' * = dt/12.7/base-fdt2-pineapple-v2.dtb(vendor_boot 第 2 个 FDT, Pineapple v2 树)。\n'
+    ' * 板级 DTB 根上的 model/compatible/qcom,msm-id/qcom,board-id/meizu,board-id 是 dt_table 的\n'
+    ' * **选择标签**(bootloader 据此选中本板级 DTB), 按 overlay 应用语义不写入运行时树\n'
+    ' * [MEDIUM CONFIDENCE: fdtoverlay/libufdt 只应用 fragment, 不应用 overlay 根属性]。\n'
+    ' * 板级 DTB 根属性原值 [KNOWN]:\n'
+    ' * model = "Meizu M2461 MP(Pineapple MTP) meizu,board-id = <0x0 0xf>"\n'
+    ' * compatible = "qcom,pineapple-mtp\\0qcom,pineapple\\0qcom,pineapplep-mtp\\0qcom,pineapplep\\0qcom,mtp"\n'
+    ' * qcom,msm-id = <0x22d 0x20000 0x241 0x20000>(第二条 0x241/0x20000 是 PineappleP 变体)\n'
+    ' * qcom,board-id = <0x08 0x00>;  meizu,board-id = <0x00 0x0f>\n'
+    ' */'
+)
+
+TRAILER = (
+    '/*\n'
+    ' * [重建] Flyme 12.7 运行时设备树的复现步骤(纯 python, 不需要 dtc/fdtoverlay)\n'
+    ' *\n'
+    ' * 工具位于 dt/12.7/tools/:\n'
+    ' *   python3 dt/12.7/tools/rebuild.py split   dt/12.7/vendor_boot-12.7.dtb\n'
+    ' *   python3 dt/12.7/tools/rebuild.py extract /path/to/dtbo.img\n'
+    ' *   python3 dt/12.7/tools/rebuild.py merge   dt/12.7/base-fdt2-pineapple-v2.dtb \\\n'
+    ' *                                            dt/12.7/overlay-m2461-mp-v2.dtb\n'
+    ' *   python3 dt/12.7/tools/rebuild.py dts     merged.dtb \\\n'
+    ' *                                            dt/12.7/m2461-flyme12.7-v2.dts --provenance\n'
+    ' *\n'
+    ' * 最后一步加上 --provenance 会附上本文件的注释块, 输出应与仓库里的 DTS 逐字节相同\n'
+    ' * (这就是"可复现"的判据; 注释块文本存在 dt/12.7/tools/provenance.py)。\n'
+    ' *\n'
+    ' * 校验:\n'
+    ' *   python3 dt/12.7/verify-artifacts.py dt/12.7     # 提取产物的字节/sha256\n'
+    ' *   python3 dt/12.7/check-runtime-dtb.py merged.dtb # 运行时树的结构断言\n'
+    ' *\n'
+    ' * 输入的字节数与 sha256 见 dt/12.7/MANIFEST.tsv; 与 12.6 的逐节点差异见\n'
+    ' * dt/12.7/DIFF-12.6-12.7.md。本文件由上述流程生成: 除注释(头部注释块与本块)外,\n'
+    ' * 树内容未经手工修改 —— 任何内容改动都应回到流程里改, 否则 CI 的结构断言会失配。\n'
+    ' */'
+)
+

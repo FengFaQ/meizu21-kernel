@@ -81,15 +81,53 @@ else
 fi
 
 # 3) 合并产物并提交
-mkdir -p "$WORK/repo/$DEST"
-cp -a "$WORK/pkg/$DEST/." "$WORK/repo/$DEST/" 2>/dev/null || true
-git -C "$WORK/repo" add -A
-if git -C "$WORK/repo" diff --cached --quiet; then
-  log "无变化，跳过提交"
-else
-  git -C "$WORK/repo" commit -m "ci(${WF}): run ${RUN_ID} ${CONCLUSION}" --no-gpg-sign \
+#
+# 并发发布说明：01/02/03/04 四条链可能同时结束并都想写 ci-artifacts 分支。
+# 每个 job 都是 --depth 1 克隆，本地 ref 停在自己克隆时刻的 tip；若另一个 job
+# 在这期间先推成功，再用 --force 推就会被 GitHub 的 ref lock 拒绝：
+#   ! [remote rejected] ci-artifacts -> ci-artifacts
+#   (cannot lock ref 'refs/heads/ci-artifacts': is at <A> but expected <B>)
+# 这是 run 47583201717 失败的原因（编译与打包本身全部成功）。
+# 对策：push 失败 → fetch 最新远端 tip（--depth 1，与本地无 merge-base，不能 rebase）
+# → reset --hard 到该 tip → 重新写入产物并提交 → 再推；最多 5 次。
+# 保留 --force 是必要的：浅克隆下本地历史与远端不一定快进，普通 push 更容易被拒。
+MERGE_MSG="ci(${WF}): run ${RUN_ID} ${CONCLUSION}"
+
+stage_and_commit() {
+  mkdir -p "$WORK/repo/$DEST"
+  cp -a "$WORK/pkg/$DEST/." "$WORK/repo/$DEST/" 2>/dev/null || true
+  git -C "$WORK/repo" add -A
+  if git -C "$WORK/repo" diff --cached --quiet; then
+    log "无变化，跳过提交"
+    return 1
+  fi
+  git -C "$WORK/repo" commit -m "$MERGE_MSG" --no-gpg-sign \
     || log "提交为空（可能无变化）"
-  git -C "$WORK/repo" push origin "$BRANCH" --force
+  return 0
+}
+
+if stage_and_commit; then
+  PUSH_OK=0
+  for attempt in 1 2 3 4 5; do
+    if git -C "$WORK/repo" push origin "$BRANCH" --force 2>"$WORK/push.err"; then
+      PUSH_OK=1
+      break
+    fi
+    log "push 重试 ${attempt}/5（远端 $BRANCH 被其它 run 推进，改用最新 tip 重放）"
+    grep -E 'remote rejected|cannot lock ref|failed to push' "$WORK/push.err" >&2 || true
+    sleep $((attempt * 3))
+    # 取最新远端 tip，把基底换成它后重新写入产物（浅克隆没有 merge-base，
+    # 所以不做 rebase：直接 reset --hard 到 FETCH_HEAD 再重新 stage 一次）
+    if git -C "$WORK/repo" fetch --depth=1 origin "$BRANCH"; then
+      git -C "$WORK/repo" reset --hard FETCH_HEAD
+      stage_and_commit || log "产物已存在于最新历史，无需再次提交"
+    fi
+  done
+  if [ "$PUSH_OK" -ne 1 ]; then
+    echo "::error::ci-publish 重试 5 次仍无法推送到 $BRANCH（最后一次 stderr 见上）"
+    cat "$WORK/push.err" >&2 || true
+    exit 1
+  fi
   log "已推送 $DEST 到 $BRANCH"
 fi
 
