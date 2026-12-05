@@ -1,0 +1,15 @@
+# module=machine_dlkm kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/asoc machine_dlkm.ko AUDIO_ROOT=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar BOARD_PLATFORM=pineapple KERNEL_SRC=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src MODNAME=machine_dlkm CONFIG_ARCH_PINEAPPLE=y KBUILD_EXTRA_SYMBOLS=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/audio_prm_dlkm.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/lpass_cdc_dlkm.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/lpass_cdc_rx_macro_dlkm.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/snd_event_dlkm.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/spf_core_dlkm.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/wcd9378_dlkm.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/wcd937x_dlkm.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/wcd939x_dlkm.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/wcd_core_dlkm.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/wsa883x_dlkm.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/wsa884x_dlkm.symvers
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/asoc/msm_common.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/asoc/pineapple.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/asoc/machine_dlkm.mod' is up to date.
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/asoc/machine_dlkm.o
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/asoc/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/asoc/machine_dlkm.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/asoc/machine_dlkm.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/asoc/machine_dlkm.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=2.5s rc=0

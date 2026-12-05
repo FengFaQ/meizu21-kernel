@@ -1,0 +1,20 @@
+# module=rmnet_offload kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_offload rmnet_offload.ko KBUILD_EXTRA_SYMBOLS=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/rmnet_core.symvers
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_offload/rmnet_offload_engine.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_offload/rmnet_offload_knob.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_offload/rmnet_offload_main.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_offload/rmnet_offload_state.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_offload/rmnet_offload_stats.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_offload/rmnet_offload_tcp.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_offload/rmnet_offload_udp.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_offload/rmnet_offload.mod' is up to date.
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_offload/rmnet_offload.o
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_offload/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_offload/rmnet_offload.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_offload/rmnet_offload.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_offload/rmnet_offload.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=4.0s rc=0
