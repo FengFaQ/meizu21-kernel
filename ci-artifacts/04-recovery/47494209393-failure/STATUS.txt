@@ -1,0 +1,6 @@
+workflow: 04-recovery
+run_id: 47494209393
+conclusion: failure
+sha: 917cca1bba96b24fcab0f96ad30bff67ac2088cc
+time: 2026-12-05T07:42:22Z
+files: 0
