@@ -1,0 +1,42 @@
+# module=smcinvoke_dlkm kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel smcinvoke_dlkm.ko SSG_MODULE_ROOT=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel module_scmversion= CONFIG_QSEECOM=m CONFIG_QCOM_SMCINVOKE=m CONFIG_QTI_TZ_LOG=m CONFIG_CRYPTO_DEV_QCEDEV=m CONFIG_CRYPTO_DEV_QCRYPTO=m CONFIG_HDCP_QSEECOM=m CONFIG_HW_RANDOM_MSM_LEGACY=m CONFIG_QTI_SMMU_PROXY=m KCFLAGS=-DSMCINVOKE_TRACE_INCLUDE_PATH=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smcinvoke/compat
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smcinvoke/compat/smcinvoke_kernel.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smcinvoke/compat/smcinvoke.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smcinvoke_dlkm.mod' is up to date.
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smcinvoke/compat/smci_kernel.o
+In file included from /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smcinvoke/compat/smcinvoke.c:54:
+In file included from /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/linux/misc/qseecomi.h:11:
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/linux/misc/../../include/uapi/linux/qseecom.h:10:9: warning: Warning: This header file will be deprecated in future [-W#pragma-messages]
+   10 | #pragma message("Warning: This header file will be deprecated in future")
+      |         ^
+In file included from /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smcinvoke/compat/smcinvoke_kernel.c:22:
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/include/uapi/linux/qseecom_api.h:10:9: warning: Warning: This header file will be deprecated in future [-W#pragma-messages]
+   10 | #pragma message("Warning: This header file will be deprecated in future")
+      |         ^
+In file included from /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smcinvoke/compat/smcinvoke_kernel.c:22:
+In file included from /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/include/uapi/linux/qseecom_api.h:14:
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/include/uapi/linux/qseecom.h:10:9: warning: Warning: This header file will be deprecated in future [-W#pragma-messages]
+   10 | #pragma message("Warning: This header file will be deprecated in future")
+      |         ^
+2 warnings generated.
+In file included from /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smcinvoke/compat/smcinvoke_kernel.c:22:
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/include/uapi/linux/qseecom_api.h:10:9: warning: Warning: This header file will be deprecated in future [-W#pragma-messages]
+   10 | #pragma message("Warning: This header file will be deprecated in future")
+      |         ^
+In file included from /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smcinvoke/compat/smcinvoke_kernel.c:22:
+In file included from /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/include/uapi/linux/qseecom_api.h:14:
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/include/uapi/linux/qseecom.h:10:9: warning: Warning: This header file will be deprecated in future [-W#pragma-messages]
+   10 | #pragma message("Warning: This header file will be deprecated in future")
+      |         ^
+2 warnings generated.
+1 warning generated.
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smcinvoke_dlkm.o
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smcinvoke_dlkm.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smcinvoke_dlkm.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smcinvoke_dlkm.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=3.1s rc=0

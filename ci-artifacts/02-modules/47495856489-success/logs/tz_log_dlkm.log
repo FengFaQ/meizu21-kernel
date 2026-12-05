@@ -1,0 +1,20 @@
+# module=tz_log_dlkm kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel tz_log_dlkm.ko SSG_MODULE_ROOT=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel CONFIG_QSEECOM=m CONFIG_QCOM_SMCINVOKE=m CONFIG_QTI_TZ_LOG=m CONFIG_CRYPTO_DEV_QCEDEV=m CONFIG_CRYPTO_DEV_QCRYPTO=m CONFIG_HDCP_QSEECOM=m CONFIG_HW_RANDOM_MSM_LEGACY=m CONFIG_QTI_SMMU_PROXY=m
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/tz_log/tz_log.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/tz_log_dlkm.mod' is up to date.
+In file included from /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/tz_log/tz_log.c:36:
+In file included from /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/linux/misc/qseecomi.h:11:
+/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/linux/misc/../../include/uapi/linux/qseecom.h:10:9: warning: Warning: This header file will be deprecated in future [-W#pragma-messages]
+   10 | #pragma message("Warning: This header file will be deprecated in future")
+      |         ^
+1 warning generated.
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/tz_log_dlkm.o
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/tz_log_dlkm.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/tz_log_dlkm.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/tz_log_dlkm.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=1.6s rc=0

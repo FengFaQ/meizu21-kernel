@@ -1,0 +1,14 @@
+# module=gpr_dlkm kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/ipc gpr_dlkm.ko AUDIO_ROOT=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar MODNAME=gpr_dlkm BOARD_PLATFORM=pineapple KERNEL_SRC=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src KBUILD_EXTRA_SYMBOLS=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/q6_notifier_dlkm.symvers /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/snd_event_dlkm.symvers
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/ipc/gpr-lite.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/ipc/gpr_dlkm.mod' is up to date.
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/ipc/gpr_dlkm.o
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/ipc/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/ipc/gpr_dlkm.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/ipc/gpr_dlkm.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/audio-kernel-ar/ipc/gpr_dlkm.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=1.5s rc=0

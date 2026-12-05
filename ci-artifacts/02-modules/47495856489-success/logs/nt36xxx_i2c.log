@@ -1,0 +1,17 @@
+# module=nt36xxx_i2c kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/touch-drivers nt36xxx-i2c.ko TOUCH_ROOT=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/touch-drivers CONFIG_MSM_TOUCH=m CONFIG_QTS_ENABLE=y CONFIG_TOUCHSCREEN_NT36XXX_I2C=y
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/touch-drivers/./nt36xxx/nt36xxx.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/touch-drivers/./nt36xxx/nt36xxx_fw_update.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/touch-drivers/./nt36xxx/nt36xxx_ext_proc.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/touch-drivers/./nt36xxx/nt36xxx_mp_ctrlram.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/touch-drivers/nt36xxx-i2c.mod' is up to date.
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/touch-drivers/nt36xxx-i2c.o
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/touch-drivers/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/touch-drivers/nt36xxx-i2c.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/touch-drivers/nt36xxx-i2c.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/touch-drivers/nt36xxx-i2c.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=2.2s rc=0
