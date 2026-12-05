@@ -68,7 +68,7 @@ jobs:
             bison flex libncurses5-dev libssl-dev build-essential zip unzip \
             xz-utils cpio rsync openjdk-17-jdk-headless \
             libxml-simple-perl libxml2-utils default-jre
-          df -h / /mnt | head -5
+          df -h / /mnt 2>/dev/null | head -5 || true
           echo "磁盘空间（需 ~200G 源码 + 构建）"
           echo "repo 版本: $(repo --version 2>/dev/null | head -1 || repo version 2>/dev/null | head -1 || echo unknown)"
 

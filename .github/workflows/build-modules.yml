@@ -70,7 +70,7 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends \
             build-essential bc bison flex libelf-dev libssl-dev \
             dwarves python3 zip unzip wget ca-certificates cpio rsync
-          df -h / /mnt | head -5
+          df -h / /mnt 2>/dev/null | head -5 || true
 
       - name: 缓存 Clang/LLVM
         id: toolchain-cache
@@ -118,12 +118,13 @@ jobs:
         id: workspace
         run: |
           set -e
-          # runner 的 /mnt 空间更大；若不存在则退回工作目录
+          # runner 的 /mnt 空间更大；但部分 runner 上 /mnt 只读或不可写，
+          # mkdir 失败不应中断，静默退回工作目录（fallback）。
           ROOT=/mnt/build
-          mkdir -p "$ROOT"
-          if touch "$ROOT/.probe" 2>/dev/null; then
+          if mkdir -p "$ROOT" 2>/dev/null && touch "$ROOT/.probe" 2>/dev/null; then
             echo "build_root=$ROOT" >> "$GITHUB_OUTPUT"
           else
+            echo "::warning::/mnt 不可写，退回工作目录"
             echo "build_root=$GITHUB_WORKSPACE/build" >> "$GITHUB_OUTPUT"
           fi
           ROOT=$(grep build_root "$GITHUB_OUTPUT" | cut -d= -f2)
