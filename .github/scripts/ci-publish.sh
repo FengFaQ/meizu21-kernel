@@ -36,8 +36,20 @@ trap 'rm -rf "$WORK"' EXIT
 # 1) 准备待提交内容
 mkdir -p "$WORK/pkg/$DEST"
 
+# 跳过超大文件（GitHub 单文件 100MB 限制；留占位说明）
+MAX_BYTES=$((50 * 1024 * 1024))
+
 if [ -d "$SRC" ] && [ -n "$(find "$SRC" -type f | head -1)" ]; then
-  cp -a "$SRC"/. "$WORK/pkg/$DEST/" 2>/dev/null || true
+  while IFS= read -r f; do
+    rel="${f#$SRC/}"
+    sz=$(stat -c %s "$f" 2>/dev/null || echo 0)
+    if [ "$sz" -gt "$MAX_BYTES" ]; then
+      echo "跳过超大文件(${sz} 字节): $rel" >> "$WORK/pkg/$DEST/SKIPPED-LARGE-FILES.txt"
+    else
+      mkdir -p "$WORK/pkg/$DEST/$(dirname "$rel")"
+      cp -f "$f" "$WORK/pkg/$DEST/$rel" 2>/dev/null || true
+    fi
+  done < <(find "$SRC" -type f)
   log "收集产物: $(find "$SRC" -type f | wc -l) 个文件 -> $DEST"
 else
   log "无产物，写入空状态标记"

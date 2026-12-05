@@ -205,10 +205,14 @@ jobs:
           SHORT_SHA: ${{ steps.names.outputs.short_sha }}
         run: |
           chmod +x .github/scripts/*.sh
+          # 记录打包完整日志，供 ci-artifacts 上传（失败时也能诊断）
+          mkdir -p ci-out/logs
+          set -o pipefail
           ./scripts/package-kernel.sh \
             out/arch/arm64/boot/Image \
             "$PWD/dist" \
-            "meizu21-M2461-${SHORT_SHA}-AnyKernel3.zip"
+            "meizu21-M2461-${SHORT_SHA}-AnyKernel3.zip" \
+            2>&1 | tee ci-out/logs/package-kernel.log
           unzip -l "dist/meizu21-M2461-${SHORT_SHA}-AnyKernel3.zip" | head -30
 
       - name: 上传 AK3 构件
@@ -252,13 +256,14 @@ jobs:
         if: always()
         run: |
           mkdir -p ci-out/logs
-          # 产物
+          # 产物（跳过 vmlinux，未压缩 ~500MB 会超 GitHub 100MB 单文件限制；Image 才是刷机产物）
           cp -f out/arch/arm64/boot/Image ci-out/ 2>/dev/null || true
-          cp -f out/vmlinux out/System.map out/Module.symvers ci-out/ 2>/dev/null || true
+          cp -f out/System.map out/Module.symvers ci-out/ 2>/dev/null || true
           cp -f out/.config ci-out/ 2>/dev/null || true
           cp -f out/SHA256SUMS-core ci-out/ 2>/dev/null || true
           cp -f dist/*.zip ci-out/ 2>/dev/null || true
-          # 日志（构建关键信息）
+          cp -f dist/*.zip.sha256 ci-out/ 2>/dev/null || true
+          # 日志
           if [ -f out/.config ]; then
             { echo "== defconfig 关键项 =="; grep -E 'CONFIG_(MODULE_SIG|MODVERSIONS|DEBUG_INFO_BTF|KALLSYMS|LOCALVERSION)=' out/.config; } > ci-out/logs/config-summary.txt 2>/dev/null || true
           fi
