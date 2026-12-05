@@ -28,7 +28,8 @@ OUTDIR=${2:?用法: $PROG <Image> <out-dir> [zip-name]}
 ZIPNAME=${3:-meizu21-M2461-GKI-AnyKernel3.zip}
 
 AK3_REPO=${AK3_REPO-https://github.com/WildKernels/AnyKernel3}
-AK3_BRANCH=${AK3_BRANCH-master}
+# 注意：该仓库没有 master 分支，默认分支是 gki-2.0（GKI 专用）。
+AK3_BRANCH=${AK3_BRANCH-gki-2.0}
 AK3_LOCAL=${AK3_LOCAL-}
 
 [ -f "$IMAGE" ] || die "找不到内核镜像: $IMAGE"
