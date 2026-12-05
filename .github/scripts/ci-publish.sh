@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# ci-publish.sh — 把 CI 产物与日志提交回本仓库的 ci-artifacts 分支，
+# 供仓库维护者（无需 token）git fetch 后读取，避免依赖 GitHub artifact API。
+#
+# 用法：
+#   ci-publish.sh <artifact-dir> <workflow-name> <run-id> <conclusion>
+#
+# 行为：
+#   - 将 <artifact-dir> 下所有文件收集到 ci-artifacts/<workflow-name>/<run-id>-<conclusion>/
+#   - 浅克隆/增量更新 ci-artifacts 分支，追加后强制推送
+#   - 若 <artifact-dir> 不存在或为空，则只写一个 status 说明文件
+#
+# 依赖：git、以及 GITHUB_TOKEN 或已配置的 push 凭据。
+#   Actions 默认在 checkout 时用 GITHUB_TOKEN 授权 push（permissions.contents: write）。
+set -euo pipefail
+
+SRC=${1:?用法: ci-publish.sh <artifact-dir> <workflow> <run-id> <conclusion>}
+WF=${2:?缺 workflow 名}
+RUN_ID=${3:?缺 run-id}
+CONCLUSION=${4:?缺 conclusion}
+
+log() { printf '[ci-publish] %s\n' "$*"; }
+
+# 源目录标准化（允许不存在）
+SRC=$(CDPATH= cd -- "$(dirname -- "$SRC")" 2>/dev/null && pwd -P)/$(basename -- "$SRC")
+DEST="ci-artifacts/$WF/$RUN_ID-$CONCLUSION"
+
+# 目标分支
+BRANCH=ci-artifacts
+
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+# 1) 准备待提交内容
+mkdir -p "$WORK/pkg/$DEST"
+
+if [ -d "$SRC" ] && [ -n "$(find "$SRC" -type f | head -1)" ]; then
+  cp -a "$SRC"/. "$WORK/pkg/$DEST/" 2>/dev/null || true
+  log "收集产物: $(find "$SRC" -type f | wc -l) 个文件 -> $DEST"
+else
+  log "无产物，写入空状态标记"
+fi
+
+# 状态文件（总是写入）
+{
+  echo "workflow: $WF"
+  echo "run_id: $RUN_ID"
+  echo "conclusion: $CONCLUSION"
+  echo "sha: ${GITHUB_SHA:-unknown}"
+  echo "time: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "files: $(find "$SRC" -type f 2>/dev/null | wc -l)"
+} > "$WORK/pkg/$DEST/STATUS.txt"
+
+# 2) 克隆/更新 ci-artifacts 分支
+git config --global user.name  "${GIT_AUTHOR_NAME:-CI}"
+git config --global user.email "${GIT_AUTHOR_EMAIL:-ci@users.noreply.github.com}"
+
+if git clone --depth 1 --branch "$BRANCH" \
+     "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+     "$WORK/repo" 2>/dev/null; then
+  log "克隆现有 $BRANCH 分支"
+else
+  log "分支 $BRANCH 不存在，创建空分支"
+  git clone --depth 1 "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$WORK/repo"
+  git -C "$WORK/repo" checkout --orphan "$BRANCH"
+  git -C "$WORK/repo" rm -rf . >/dev/null 2>&1 || true
+fi
+
+# 3) 合并产物并提交
+mkdir -p "$WORK/repo/$DEST"
+cp -a "$WORK/pkg/$DEST/." "$WORK/repo/$DEST/" 2>/dev/null || true
+git -C "$WORK/repo" add -A
+if git -C "$WORK/repo" diff --cached --quiet; then
+  log "无变化，跳过提交"
+else
+  git -C "$WORK/repo" commit -m "ci(${WF}): run ${RUN_ID} ${CONCLUSION}" --no-gpg-sign \
+    || log "提交为空（可能无变化）"
+  git -C "$WORK/repo" push origin "$BRANCH" --force
+  log "已推送 $DEST 到 $BRANCH"
+fi
+
+# 4) 输出摘要
+echo "::group::ci-publish 摘要"
+echo "分支: $BRANCH"
+echo "路径: $DEST"
+find "$WORK/repo/$DEST" -type f 2>/dev/null | sed 's#^#  #' | head -50
+echo "::endgroup::"

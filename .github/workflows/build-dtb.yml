@@ -19,7 +19,7 @@ on:
       - 'dt/**'
 
 permissions:
-  contents: read
+  contents: write
 
 defaults:
   run:
@@ -88,3 +88,16 @@ jobs:
           path: dist/*
           if-no-files-found: warn
           retention-days: 14
+
+      # 收集产物与日志并提交回 ci-artifacts 分支，供仓库维护者无需 token 读取
+      - name: 发布到 ci-artifacts 分支
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p ci-out
+          cp -f dist/* ci-out/ 2>/dev/null || true
+          ls -la ci-out/ 2>/dev/null || true
+          chmod +x .github/scripts/ci-publish.sh
+          .github/scripts/ci-publish.sh ci-out \
+            "03-dtb" "${{ github.run_id }}" "${{ job.status }}"

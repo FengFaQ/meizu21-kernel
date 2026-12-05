@@ -245,3 +245,29 @@ jobs:
             out/include/config/auto.conf
           if-no-files-found: ignore
           retention-days: 7
+
+      # 收集产物与日志并提交回 ci-artifacts 分支，供仓库维护者无需 token 读取
+      - name: 汇总产物与日志
+        if: always()
+        run: |
+          mkdir -p ci-out/logs
+          # 产物
+          cp -f out/arch/arm64/boot/Image ci-out/ 2>/dev/null || true
+          cp -f out/vmlinux out/System.map out/Module.symvers ci-out/ 2>/dev/null || true
+          cp -f out/.config ci-out/ 2>/dev/null || true
+          cp -f out/SHA256SUMS-core ci-out/ 2>/dev/null || true
+          cp -f dist/*.zip ci-out/ 2>/dev/null || true
+          # 日志（构建关键信息）
+          if [ -f out/.config ]; then
+            { echo "== defconfig 关键项 =="; grep -E 'CONFIG_(MODULE_SIG|MODVERSIONS|DEBUG_INFO_BTF|KALLSYMS|LOCALVERSION)=' out/.config; } > ci-out/logs/config-summary.txt 2>/dev/null || true
+          fi
+          ls -la ci-out/ ci-out/logs/ 2>/dev/null || true
+
+      - name: 发布到 ci-artifacts 分支
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          chmod +x .github/scripts/ci-publish.sh
+          .github/scripts/ci-publish.sh ci-out \
+            "01-kernel" "${{ github.run_id }}" "${{ job.status }}"

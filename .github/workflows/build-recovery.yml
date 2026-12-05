@@ -216,3 +216,25 @@ jobs:
             android-src/out/*.log
           if-no-files-found: ignore
           retention-days: 7
+
+      # 收集产物与日志并提交回 ci-artifacts 分支，供仓库维护者无需 token 读取
+      - name: 汇总产物与日志
+        if: always()
+        run: |
+          mkdir -p ci-out/logs
+          cp -f dist/recovery-*.img* ci-out/ 2>/dev/null || true
+          cp -f android-src/out/error.log ci-out/logs/ 2>/dev/null || true
+          cp -f android-src/out/soong.log ci-out/logs/ 2>/dev/null || true
+          cp -f android-src/out/*.log ci-out/logs/ 2>/dev/null || true
+          # recovery 日志可能在 soong/ 下
+          find android-src/out -maxdepth 3 -name '*.log' -exec cp -f {} ci-out/logs/ \; 2>/dev/null || true
+          ls -la ci-out/ ci-out/logs/ 2>/dev/null | head -40
+
+      - name: 发布到 ci-artifacts 分支
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          chmod +x .github/scripts/ci-publish.sh
+          .github/scripts/ci-publish.sh ci-out \
+            "04-recovery" "${{ github.run_id }}" "${{ job.status }}"

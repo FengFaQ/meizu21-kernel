@@ -213,3 +213,25 @@ jobs:
             ${{ steps.workspace.outputs.build_root }}/ext/BUILD-RESULTS-149.tsv
           if-no-files-found: ignore
           retention-days: 7
+
+      # 收集产物与日志并提交回 ci-artifacts 分支，供仓库维护者无需 token 读取
+      - name: 汇总产物与日志
+        if: always()
+        run: |
+          ROOT=${{ steps.workspace.outputs.build_root }}
+          mkdir -p ci-out/logs
+          cp -f dist/BUILD-RESULTS-149.tsv ci-out/ 2>/dev/null || true
+          cp -f dist/modules-SHA256SUMS ci-out/ 2>/dev/null || true
+          find dist/modules -name '*.ko' -exec cp -f {} ci-out/ \; 2>/dev/null || true
+          cp -f "$ROOT/ext/BUILD-RESULTS-149.tsv" ci-out/logs/ 2>/dev/null || true
+          cp -f "$ROOT/ext/logs"/*.log ci-out/logs/ 2>/dev/null || true
+          ls -la ci-out/ 2>/dev/null | head -30
+
+      - name: 发布到 ci-artifacts 分支
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          chmod +x .github/scripts/ci-publish.sh
+          .github/scripts/ci-publish.sh ci-out \
+            "02-modules" "${{ github.run_id }}" "${{ job.status }}"
