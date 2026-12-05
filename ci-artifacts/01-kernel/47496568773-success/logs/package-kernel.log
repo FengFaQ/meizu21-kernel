@@ -1,0 +1,6 @@
+[package-kernel.sh] 克隆 AnyKernel3 (gki-2.0)
+[gh-retry] git clone https://github.com/WildKernels/AnyKernel3 -> /tmp/tmp.C4c3Bjmf1t/ak3
+Cloning into '/tmp/tmp.C4c3Bjmf1t/ak3'...
+[package-kernel.sh] 打包 /home/runner/work/meizu21-kernel/meizu21-kernel/dist/meizu21-M2461-05e92be6-AnyKernel3.zip
+[package-kernel.sh] 完成：/home/runner/work/meizu21-kernel/meizu21-kernel/dist/meizu21-M2461-05e92be6-AnyKernel3.zip
+5ea42892b9d0450cf8d330560f74cab13ac69c4a89dd8e945e997cbb496f9da3  meizu21-M2461-05e92be6-AnyKernel3.zip
