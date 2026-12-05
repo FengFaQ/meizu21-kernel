@@ -204,7 +204,7 @@ jobs:
         env:
           SHORT_SHA: ${{ steps.names.outputs.short_sha }}
         run: |
-          chmod +x .github/scripts/*.sh
+          chmod +x .github/scripts/*.sh scripts/*.sh
           # 记录打包完整日志，供 ci-artifacts 上传（失败时也能诊断）
           mkdir -p ci-out/logs
           set -o pipefail
