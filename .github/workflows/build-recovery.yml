@@ -120,6 +120,10 @@ jobs:
       - name: 放置设备树
         run: |
           set -e
+          # repo sync 后 android-src/device/ 下只有 manifest 列出的厂商目录，
+          # 没有 meizu/，必须先建父目录，否则 cp -a 报
+          # "cannot create directory: No such file or directory"。
+          mkdir -p "android-src/$(dirname "${DEVICE_PATH}")"
           cp -a "${DEVICE_PATH}" "android-src/${DEVICE_PATH}"
           ls "android-src/${DEVICE_PATH}"
 

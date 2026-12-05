@@ -92,11 +92,11 @@ PATCH_VBMETA_FLAG=auto
 
 . tools/ak3-core.sh
 
-# A/B 设备：boot 分区承载内核（含 ramdisk + dtb）。IS_SLOT_DEVICE=1 已自动补 slot 后缀。
+# A/B 设备：真机实测 boot_a = header v4 + 33892864 字节 raw Image，
+# RAMDISK_SZ=0（ramdisk 在 init_boot/vendor_boot，boot 只装内核）。
+# 因此不做 ramdisk 检查，直接 split_boot + flash_boot 替换内核并按
+# 原布局（无 ramdisk）写回 boot_a。
 split_boot
-if [ ! -f ramdisk.cpio.gz ] && [ ! -f ramdisk.cpio ]; then
-  abort " 未在 boot.img 中找到 ramdisk；这不是魅族 21 的 boot 镜像？"
-fi
 flash_boot
 AKEOF
 
