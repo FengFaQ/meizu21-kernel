@@ -1,0 +1,247 @@
+name: 01 · 内核编译（AK3）
+
+# 魅族 21（M2461 / SM8650 / Linux 6.1.25 GKI）内核编译
+#   - 工具链：Android Clang/LLVM r487747c（与 BUILD.md 基线一致）
+#   - 产物：Image / System.map / vmlinux / Module.symvers / .config
+#   - 打包：AnyKernel3 zip（只替换 Image，保留原厂 ramdisk 与 dtb）
+#
+# 说明：本仓库有意不分发预编译二进制与可刷写镜像（见 README「不含的内容」）。
+# 因此打包后的 zip 默认仅作为工作流构件保存 14 天，不创建 Release；
+# 若仓库主明确同意分发，可手动触发时把 publish_release 设为 true。
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: '发布到 GitHub Release（默认只保留构件）'
+        type: boolean
+        default: false
+      tag_prefix:
+        description: 'Release 标签前缀'
+        type: string
+        default: 'kernel-r'
+      refresh_toolchain_cache:
+        description: '重建工具链缓存'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - 'kernel/src/**'
+      - 'dt/**'
+      - 'patches/**'
+      - '.github/workflows/build-kernel.yml'
+      - '.github/scripts/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'kernel/src/**'
+      - 'patches/**'
+      - '.github/workflows/build-kernel.yml'
+  # 允许其他工作流复用（例如 recovery 需要同一颗 Image）
+  workflow_call:
+    inputs:
+      publish_release:
+        type: boolean
+        default: false
+      tag_prefix:
+        type: string
+        default: 'kernel-r'
+    outputs:
+      image_artifact:
+        description: '含 Image 的构件名'
+        value: ${{ jobs.kernel.outputs.image_artifact }}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kernel-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DEFCONFIG: m2461_defconfig
+  CLANG_VER: r487747c
+  # 工具链：官方 LLVM 17.0.2（与 Android r487747c 同基线），真实 Release 资产（非 LFS）。
+  # android.googlesource.com 直连与代理均不可达，改用 llvm/llvm-project 官方 GitHub Release，
+  # 经 gh-proxy 下载。LLVM 17.0.2 满足内核最低 11.0.0，且提供 CFI/SCS/KASAN 所需的完整工具链。
+  LLVM_RELEASE_TAG: llvmorg-17.0.2
+  LLVM_TARBALL: clang+llvm-17.0.2-x86_64-linux-gnu-ubuntu-22.04.tar.xz
+  LLVM_RELEASE_BASE: https://github.com/llvm/llvm-project/releases/download/llvmorg-17.0.2
+
+jobs:
+  kernel:
+    name: 编译内核 Image
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    outputs:
+      image_artifact: ${{ steps.names.outputs.image_artifact }}
+    steps:
+      - name: 获取源码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 计算构件名
+        id: names
+        run: |
+          SHORT_SHA=$(git rev-parse --short=8 HEAD)
+          DATE=$(date -u +%Y%m%d)
+          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          echo "date=$DATE" >> "$GITHUB_OUTPUT"
+          echo "image_artifact=Image-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "名称: Image-${SHORT_SHA} (${DATE})"
+
+      - name: 安装宿主依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            build-essential bc bison flex libelf-dev libssl-dev \
+            dwarves python3 zip unzip wget ca-certificates cpio rsync
+          echo "pahole: $(pahole --version || true)"
+
+      # 工具链来自官方 LLVM 17.0.2 GitHub Release（真实二进制资产，非 LFS 指针）。
+      - name: 缓存 Clang/LLVM
+        id: toolchain-cache
+        if: ${{ !inputs.refresh_toolchain_cache }}
+        uses: actions/cache@v4
+        with:
+          path: build-tools
+          key: llvm-${{ env.LLVM_RELEASE_TAG }}-v1
+
+      - name: 下载 Clang/LLVM
+        if: ${{ steps.toolchain-cache.outputs.cache-hit != 'true' }}
+        run: |
+          mkdir -p build-tools
+          set -x
+          ok=0
+          for base in \
+              "${LLVM_RELEASE_BASE}" \
+              "https://gh-proxy.org/${LLVM_RELEASE_BASE}" \
+              "https://gh-proxy.com/${LLVM_RELEASE_BASE}"; do
+            if curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 20 \
+                -o llvm.tar.xz "${base}/${LLVM_TARBALL}"; then
+              mkdir -p build-tools/clang-${CLANG_VER}
+              tar -xJf llvm.tar.xz -C build-tools/clang-${CLANG_VER} --strip-components=1
+              rm -f llvm.tar.xz
+              ok=1
+              break
+            fi
+          done
+          test "$ok" = 1
+          test -x build-tools/clang-${CLANG_VER}/bin/clang
+          build-tools/clang-${CLANG_VER}/bin/clang --version
+          test -x build-tools/clang-${CLANG_VER}/bin/ld.lld
+          test -x build-tools/clang-${CLANG_VER}/bin/llvm-ar
+
+      - name: 配置并编译内核
+        run: |
+          export PATH=$PWD/build-tools/clang-${CLANG_VER}/bin:$PATH
+          export ARCH=arm64 LLVM=1 LLVM_IAS=1
+          export LC_ALL=C TZ=UTC
+          CROSS_COMPILE=aarch64-linux-gnu-
+
+          echo "== clang =="
+          clang --version | head -1
+          echo "== defconfig =="
+          make -C kernel/src O=$PWD/out ARCH=arm64 LLVM=1 LLVM_IAS=1 "${DEFCONFIG}"
+
+          echo "== 关键配置校验 =="
+          grep -E 'CONFIG_MODULE_SIG=|CONFIG_DEBUG_INFO_BTF=|CONFIG_MODVERSIONS=|CONFIG_KALLSYMS_ALL=' \
+            out/.config || true
+          # 构建机上不存在 certs/stock_gki_pub.pem 以外的签名私钥配置时，
+          # 内核会即时生成 signing_key.pem 给外部模块签名，不影响 GKI 导出。
+          mkdir -p kernel/src/certs
+          if [ -f kernel/src/certs/stock_gki_pub.pem ]; then
+            echo "stock_gki_pub.pem: $(sha256sum kernel/src/certs/stock_gki_pub.pem)"
+          else
+            echo "::warning::kernel/src/certs/stock_gki_pub.pem 缺失"
+          fi
+
+          echo "== 编译 Image =="
+          JOBS=$(nproc)
+          echo "并行度: -j${JOBS}"
+          make -C kernel/src O=$PWD/out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j"${JOBS}" Image
+
+          echo "== 产物 =="
+          ls -l out/arch/arm64/boot/Image out/vmlinux out/System.map out/.config
+          grep -E '^CONFIG_LOCALVERSION' out/.config || echo "CONFIG_LOCALVERSION 未设置（与原厂一致地不带 -dirty 后缀）"
+          grep -E '^CONFIG_MODVER|^CONFIG_MODULE_SIG' out/.config || true
+
+      - name: 产物自检
+        run: |
+          set -e
+          test -s out/arch/arm64/boot/Image
+          test -s out/vmlinux
+          file out/arch/arm64/boot/Image || true
+          # Image 必须是 ARM64 可执行文件（magic 0x644d5241 在头 64 字节内）
+          python3 - <<'PY'
+          data = open('out/arch/arm64/boot/Image', 'rb').read(64)
+          magic = int.from_bytes(data[0x38:0x3c], 'little')
+          print(f'Image magic: {magic:#x}')
+          assert magic == 0x644d5241, 'Image 头部不是 ARM64 内核镜像 magic（0x644d5241）'
+          print('Image 头部校验通过')
+          PY
+          sha256sum out/arch/arm64/boot/Image out/vmlinux out/System.map > out/SHA256SUMS-core
+          cat out/SHA256SUMS-core
+
+      - name: 上传内核构件
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.names.outputs.image_artifact }}
+          path: |
+            out/arch/arm64/boot/Image
+            out/vmlinux
+            out/System.map
+            out/Module.symvers
+            out/.config
+            out/SHA256SUMS-core
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 打包 AnyKernel3
+        env:
+          SHORT_SHA: ${{ steps.names.outputs.short_sha }}
+        run: |
+          chmod +x .github/scripts/*.sh
+          ./scripts/package-kernel.sh \
+            out/arch/arm64/boot/Image \
+            "$PWD/dist" \
+            "meizu21-M2461-${SHORT_SHA}-AnyKernel3.zip"
+          unzip -l "dist/meizu21-M2461-${SHORT_SHA}-AnyKernel3.zip" | head -30
+
+      - name: 上传 AK3 构件
+        uses: actions/upload-artifact@v4
+        with:
+          name: AnyKernel3-${{ steps.names.outputs.short_sha }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 发布 Release（需显式开启）
+        if: ${{ github.event_name != 'pull_request' && inputs.publish_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag_prefix || 'kernel-r' }}${{ steps.names.outputs.date }}-${{ steps.names.outputs.short_sha }}
+          name: 内核 ${{ steps.names.outputs.short_sha }} (${{ steps.names.outputs.date }})
+          body: |
+            魅族 21（M2461 / SM8650）Linux 6.1.25 GKI 自编内核。
+
+            - defconfig: `m2461_defconfig`
+            - 工具链: Android Clang/LLVM ${{ env.CLANG_VER }}
+            - 提交: `${{ github.sha }}`
+
+            `*-AnyKernel3.zip` 仅替换 boot 分区中的内核 Image，保留原厂 ramdisk 与 dtb。
+            刷机前请自行备份 boot 分区。
+          files: dist/*.zip
+
+      - name: 失败日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-build-logs-${{ steps.names.outputs.short_sha }}
+          path: |
+            out/.config
+            out/include/config/auto.conf
+          if-no-files-found: ignore
+          retention-days: 7

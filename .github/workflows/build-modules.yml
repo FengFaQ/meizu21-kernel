@@ -1,0 +1,215 @@
+name: 02 · 外部 149 模块编译（vendor_dlkm）
+
+# 编译 external/ 下 149 个树外驱动模块（scripts/external-build-149.tsv 清单），
+# 复用 01 号工作流产出的 Image 与 Module.symvers（ABI 必须同源）。
+#
+# 重要约束（见 README「已知客观边界」第 2 条）：
+#   6,501 项 GKI 导出在自编内核上与原厂零差异，所以「只换 boot.img」可直接
+#   配合原厂模块启动；一旦同时替换外部模块，就必须把 486 个模块整体配套使用。
+#   因此本工作流产出的模块包默认只作构件保留，不做 Release。
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: '并行度'
+        type: number
+        default: 8
+      stages:
+        description: '阶段过滤（空格分隔：pass1 retry special3 addons3，留空=全部）'
+        type: string
+        default: ''
+      publish_release:
+        description: '发布到 GitHub Release'
+        type: boolean
+        default: false
+  # 由 01 号工作流在 main 分支成功后自动接续
+  workflow_run:
+    workflows: ['01 · 内核编译（AK3）']
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: modules-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DEFCONFIG: m2461_defconfig
+  CLANG_VER: r487747c
+  # 工具链：官方 LLVM 17.0.2（与 Android r487747c 同基线），真实 Release 资产（非 LFS）。
+  LLVM_RELEASE_TAG: llvmorg-17.0.2
+  LLVM_TARBALL: clang+llvm-17.0.2-x86_64-linux-gnu-ubuntu-22.04.tar.xz
+  LLVM_RELEASE_BASE: https://github.com/llvm/llvm-project/releases/download/llvmorg-17.0.2
+
+jobs:
+  modules:
+    name: 编译 149 个外部模块
+    # workflow_run 触发时，只有当上游构建成功才继续
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    steps:
+      - name: 获取源码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 计算名称
+        id: names
+        run: |
+          echo "short_sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: 安装宿主依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            build-essential bc bison flex libelf-dev libssl-dev \
+            dwarves python3 zip unzip wget ca-certificates cpio rsync
+          df -h / /mnt | head -5
+
+      - name: 缓存 Clang/LLVM
+        id: toolchain-cache
+        uses: actions/cache@v4
+        with:
+          path: build-tools
+          key: llvm-${{ env.LLVM_RELEASE_TAG }}-v1
+
+      - name: 下载 Clang/LLVM
+        if: ${{ steps.toolchain-cache.outputs.cache-hit != 'true' }}
+        run: |
+          mkdir -p build-tools
+          ok=0
+          for base in \
+              "${LLVM_RELEASE_BASE}" \
+              "https://gh-proxy.org/${LLVM_RELEASE_BASE}" \
+              "https://gh-proxy.com/${LLVM_RELEASE_BASE}"; do
+            if curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 20 \
+                -o llvm.tar.xz "${base}/${LLVM_TARBALL}"; then
+              mkdir -p build-tools/clang-${CLANG_VER}
+              tar -xJf llvm.tar.xz -C build-tools/clang-${CLANG_VER} --strip-components=1
+              rm -f llvm.tar.xz
+              ok=1
+              break
+            fi
+          done
+          test "$ok" = 1
+          test -x build-tools/clang-${CLANG_VER}/bin/clang
+          test -x build-tools/clang-${CLANG_VER}/bin/ld.lld
+          test -x build-tools/clang-${CLANG_VER}/bin/llvm-ar
+
+      # 归档中缺失的符号链接/目录需在大小写敏感的 ext4 上重建后，外部模块
+      # 才能按清单里 @EXT@ 路径找到头文件（_archive-links 里有重建脚本）。
+      - name: 重建 external 归档链接
+        run: |
+          if [ -f external/_archive-links/recreate-pure-links.sh ]; then
+            bash external/_archive-links/recreate-pure-links.sh || \
+              echo "::warning::recreate-pure-links.sh 返回非零，继续尝试编译"
+          else
+            echo "::warning::缺少 external/_archive-links/recreate-pure-links.sh"
+          fi
+          ls external | head -30
+
+      - name: 准备构建根目录（需大小写敏感 + 符号链接）
+        id: workspace
+        run: |
+          set -e
+          # runner 的 /mnt 空间更大；若不存在则退回工作目录
+          ROOT=/mnt/build
+          mkdir -p "$ROOT"
+          if touch "$ROOT/.probe" 2>/dev/null; then
+            echo "build_root=$ROOT" >> "$GITHUB_OUTPUT"
+          else
+            echo "build_root=$GITHUB_WORKSPACE/build" >> "$GITHUB_OUTPUT"
+          fi
+          ROOT=$(grep build_root "$GITHUB_OUTPUT" | cut -d= -f2)
+          mkdir -p "$ROOT/ext-work"
+          stat -f -c '文件系统类型: %T' "$ROOT"
+
+      - name: 编译内核 Image（提供 Module.symvers）
+        run: |
+          set -e
+          ROOT=${{ steps.workspace.outputs.build_root }}
+          export PATH=$PWD/build-tools/clang-${CLANG_VER}/bin:$PATH
+          export ARCH=arm64 LLVM=1 LLVM_IAS=1 LC_ALL=C TZ=UTC
+          make -C kernel/src O="$ROOT/kernel-out" ARCH=arm64 LLVM=1 LLVM_IAS=1 "${DEFCONFIG}"
+          make -C kernel/src O="$ROOT/kernel-out" ARCH=arm64 LLVM=1 LLVM_IAS=1 -j"$(nproc)" Image modules
+          ls -l "$ROOT/kernel-out/Module.symvers"
+
+      - name: 编译 149 个外部模块
+        env:
+          JOBS: ${{ inputs.jobs || 8 }}
+          STAGES: ${{ inputs.stages }}
+        run: |
+          set -e
+          ROOT=${{ steps.workspace.outputs.build_root }}
+          export PATH=$PWD/build-tools/clang-${CLANG_VER}/bin:$PATH
+          export ARCH=arm64 LLVM=1 LLVM_IAS=1 LC_ALL=C TZ=UTC
+          EXTRA=()
+          if [ -n "${STAGES:-}" ]; then
+            EXTRA+=(--stages $STAGES)
+          fi
+          python3 -I -B scripts/build-external-149.py \
+            --kernel-src  "$PWD/kernel/src" \
+            --kernel-out  "$ROOT/kernel-out" \
+            --ext-root    "$PWD/external" \
+            --ext-work    "$ROOT/ext-work" \
+            --manifest    "$PWD/scripts/external-build-149.tsv" \
+            --out         "$ROOT/ext" \
+            --toolchain-bin "$PWD/build-tools/clang-${CLANG_VER}/bin" \
+            --jobs        "$JOBS" \
+            --tmpdir      "$ROOT/tmp" \
+            "${EXTRA[@]}"
+          echo "== 结果 =="
+          head -1 "$ROOT/ext/BUILD-RESULTS-149.tsv"
+          awk -F'\t' 'NR>1{c[$4]++} END{for (k in c) print k, c[k]}' "$ROOT/ext/BUILD-RESULTS-149.tsv"
+
+      - name: 汇总模块
+        run: |
+          set -e
+          ROOT=${{ steps.workspace.outputs.build_root }}
+          mkdir -p dist/modules
+          find "$ROOT/ext" -type f -name '*.ko' -exec cp -f {} dist/modules/ \;
+          COUNT=$(find dist/modules -name '*.ko' | wc -l)
+          echo "导出模块数: $COUNT"
+          cp -f "$ROOT/ext/BUILD-RESULTS-149.tsv" dist/ || true
+          ( cd dist && find modules -name '*.ko' -exec sha256sum {} \; | sort -k2 > modules-SHA256SUMS ) || true
+          ls dist | head
+
+      - name: 上传模块构件
+        uses: actions/upload-artifact@v4
+        with:
+          name: external-modules-${{ steps.names.outputs.short_sha }}
+          path: |
+            dist/modules/*.ko
+            dist/BUILD-RESULTS-149.tsv
+            dist/modules-SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 发布 Release（需显式开启）
+        if: ${{ inputs.publish_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: modules-r${{ steps.names.outputs.date }}-${{ steps.names.outputs.short_sha }}
+          name: 外部模块 ${{ steps.names.outputs.short_sha }}
+          body: |
+            149 个自编外部驱动模块，须与同批编译的内核 Image 配套使用。
+          files: |
+            dist/modules/*.ko
+            dist/BUILD-RESULTS-149.tsv
+
+      - name: 失败时上传日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: modules-build-logs-${{ steps.names.outputs.short_sha }}
+          path: |
+            ${{ steps.workspace.outputs.build_root }}/ext/logs
+            ${{ steps.workspace.outputs.build_root }}/ext/BUILD-RESULTS-149.tsv
+          if-no-files-found: ignore
+          retention-days: 7

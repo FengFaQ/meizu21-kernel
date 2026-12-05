@@ -1,0 +1,90 @@
+name: 03 · 设备树 / DTB 编译
+
+# 魅族 21 运行时设备树 dt/m2461-flyme12.6-v2.dts 的独立编译与校验。
+#
+# 该 DTS 来源于对原厂 dtb 的脱敏反编译重编，构建脚本 cold-build.sh 会逐字节
+# 比对 899,323 B / sha256 f5dd706d…b8d1。本工作流用内核自带的 dtc（与
+# cold-build.sh 同一来源）编译并做同样的校验，保证 DTS 没有被意外改动。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'dt/**'
+      - '.github/workflows/build-dtb.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'dt/**'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  DTS: dt/m2461-flyme12.6-v2.dts
+  DTB: m2461-flyme12.6-v2.dtb
+  EXPECT_BYTES: '899323'
+  EXPECT_SHA: f5dd706d325275f5f4181f03229f103746ea4d02b97b5cd54e7e9daaf4a7b8d1
+  DEFCONFIG: m2461_defconfig
+
+jobs:
+  dtb:
+    name: 编译并校验 DTB
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: 获取源码
+        uses: actions/checkout@v4
+
+      - name: 安装依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            build-essential bc bison flex libelf-dev dwarves python3 wget
+
+      - name: 构建内核自带 dtc
+        run: |
+          set -e
+          ROOT=$PWD/.dtb-work
+          make -C kernel/src O="$ROOT" ARCH=arm64 "${DEFCONFIG}" >/dev/null
+          make -C kernel/src O="$ROOT" ARCH=arm64 scripts_dtc
+          ls -l "$ROOT/scripts/dtc/dtc"
+          "$ROOT/scripts/dtc/dtc" --version
+          echo "DTC=$ROOT/scripts/dtc/dtc" >> "$GITHUB_ENV"
+
+      - name: 编译 DTB 并逐字节校验
+        run: |
+          set -e
+          mkdir -p dist
+          "$DTC" -I dts -O dtb -o "dist/$DTB" "$DTS"
+          BYTES=$(stat -c %s "dist/$DTB")
+          SHA=$(sha256sum "dist/$DTB" | cut -d' ' -f1)
+          echo "生成: $BYTES 字节 / $SHA"
+          if [ "$BYTES" != "$EXPECT_BYTES" ] || [ "$SHA" != "$EXPECT_SHA" ]; then
+            echo "::error::DTB 与基线不一致（期望 $EXPECT_BYTES B / $EXPECT_SHA）"
+            echo "::warning::dtc 版本不同会改变字节布局；本地基线用的是内核自带 dtc"
+            exit 1
+          fi
+          echo "DTB 校验通过（与原厂运行时设备树逐字节一致）"
+          sha256sum "dist/$DTB" > "dist/$DTB.sha256"
+
+      - name: 导出反编译文本（便于审阅）
+        if: always()
+        run: |
+          if [ -f "dist/$DTB" ]; then
+            "$DTC" -I dtb -O dts -o dist/m2461-flyme12.6-v2.decompiled.dts "dist/$DTB" || true
+            wc -l dist/m2461-flyme12.6-v2.decompiled.dts || true
+          fi
+
+      - name: 上传 DTB
+        uses: actions/upload-artifact@v4
+        with:
+          name: dtb-${{ github.sha }}
+          path: dist/*
+          if-no-files-found: warn
+          retention-days: 14

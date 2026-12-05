@@ -1,0 +1,218 @@
+name: 04 · AERA/TWRP Recovery 编译
+
+# 魅族 21（M2461）recovery 编译：同步 AERA Recovery（Android 16）源码，
+# 克隆设备树 device/meizu/m2461，并编译 recoveryimage。
+#
+# 关键点：
+#   - 上游源码（AOSP/LineageOS/TeamWin/AERA）经 repo 同步；aosp remote 指向
+#     android.googlesource.com（GitHub runner 可直连，本机网络不可达属本地限制）。
+#   - 设备树自本仓库 device/meizu/m2461 提供（纯文本）；recovery 所需的预编译
+#     blobs（prebuilt/kernel、busybox、*.so 等）按 PREBUILT-BLOBS.md 说明，
+#     在构建时从上游 adontoo/device_meizu_m2461-twrp（twrp-16 分支）补齐。
+#   - 产物 recovery.img 默认仅作构件保留（本仓库不发布可刷写镜像，见 README）。
+#
+# 设备事实（来自 dt/m2461-flyme12.6-v2.dts 与上游设备树）：
+#   SoC SM8650 (Pineapple) · UFS · 1080x2340 · boot header v4 · 4096 页 · AB + 动态分区
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: '发布到 GitHub Release（默认只保留构件）'
+        type: boolean
+        default: false
+      sync_branch:
+        description: 'AERA manifest 分支'
+        type: string
+        default: 'aera-16.0'
+      device_tree_ref:
+        description: '上游预编译 blobs 来源设备树 ref'
+        type: string
+        default: 'twrp-16'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: recovery-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  MANIFEST_URL: https://github.com/AERA-Recovery/android_manifest.git
+  DEVICE_TREE_UPSTREAM: https://github.com/adontoo/device_meizu_m2461-twrp
+  DEVICE_PATH: device/meizu/m2461
+  LUNCH_TARGET: twrp_m2461
+
+jobs:
+  recovery:
+    name: 编译 recoveryimage
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - name: 获取本仓库源码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 计算构件名
+        id: names
+        run: |
+          echo "short_sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: 安装宿主依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            git git-lfs python3 python3-pip repo curl ca-certificates \
+            bison flex libncurses5-dev libssl-dev build-essential zip unzip \
+            xz-utils cpio rsync openjdk-17-jdk-headless \
+            libxml-simple-perl libxml2-utils default-jre
+          df -h / /mnt | head -5
+          echo "磁盘空间（需 ~200G 源码 + 构建）"
+          echo "repo 版本: $(repo --version 2>/dev/null | head -1 || repo version 2>/dev/null | head -1 || echo unknown)"
+
+      - name: 缓存 AERA 源码树
+        id: source-cache
+        uses: actions/cache@v4
+        with:
+          path: android-src
+          key: aera-src-${{ inputs.sync_branch || 'aera-16.0' }}-v1
+          # 源码树体积巨大（~200G），缓存命中能显著加速；未命中则完整同步
+
+      - name: 同步 AERA Recovery 源码
+        if: ${{ steps.source-cache.outputs.cache-hit != 'true' }}
+        run: |
+          set -e
+          mkdir -p android-src
+          cd android-src
+          # repo 官方引导脚本（镜像回退）
+          . ../.github/scripts/gh-retry.sh
+          mkdir -p "$HOME/bin"
+          if [ ! -x "$HOME/bin/repo" ]; then
+            gh-retry file \
+              https://storage.googleapis.com/git-repo-downloads/repo \
+              "$HOME/bin/repo" || \
+              curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+            chmod a+x "$HOME/bin/repo"
+          fi
+          export PATH="$HOME/bin:$PATH"
+          repo init --depth=1 -u "${MANIFEST_URL}" -b "${SYNC_BRANCH}"
+          repo sync -c --force-sync --no-clone-bundle --no-tags -j"$(nproc)" || \
+            repo sync -c --force-sync --no-clone-bundle --no-tags -j4
+        env:
+          SYNC_BRANCH: ${{ inputs.sync_branch || 'aera-16.0' }}
+
+      - name: 恢复源码树（缓存命中）
+        if: ${{ steps.source-cache.outputs.cache-hit == 'true' }}
+        run: |
+          echo "源码树缓存命中，跳过 repo sync"
+          ls android-src | head -20
+
+      - name: 放置设备树
+        run: |
+          set -e
+          cp -a "${DEVICE_PATH}" "android-src/${DEVICE_PATH}"
+          ls "android-src/${DEVICE_PATH}"
+
+      - name: 补齐预编译 blobs
+        env:
+          DT_REF: ${{ inputs.device_tree_ref || 'twrp-16' }}
+        run: |
+          set -e
+          cd android-src
+          UP="${DEVICE_TREE_UPSTREAM}"
+          REF="${DT_REF}"
+          TMP=$(mktemp -d)
+          trap 'rm -rf "$TMP"' EXIT
+          # 用 gh-retry 克隆上游设备树（镜像回退）
+          ../.github/scripts/gh-retry.sh git "$TMP/dt" \
+            "${UP#https://github.com/}" -b "$REF"
+          UP_DT="$TMP/dt"
+          # 补齐缺失的预编译文件
+          DST="device/meizu/m2461"
+          if [ ! -f "$DST/prebuilt/kernel" ] && [ -f "$UP_DT/prebuilt/kernel" ]; then
+            mkdir -p "$DST/prebuilt"
+            cp -f "$UP_DT/prebuilt/kernel" "$DST/prebuilt/kernel"
+            echo "补齐 prebuilt/kernel"
+          fi
+          # 递归补齐 recovery/root 下的二进制 blobs（保留本仓库已有的文本文件）
+          if [ -d "$UP_DT/recovery/root" ]; then
+            ( cd "$UP_DT/recovery/root" && find . -type f ) | while read -r f; do
+              rel="${f#./}"
+              if [ ! -f "$DST/recovery/root/$rel" ]; then
+                mkdir -p "$DST/recovery/root/$(dirname "$rel")"
+                cp -f "$UP_DT/recovery/root/$rel" "$DST/recovery/root/$rel"
+              fi
+            done
+          fi
+          echo "== prebuilt/kernel =="
+          ls -l "$DST/prebuilt/kernel" 2>/dev/null || echo "::warning::prebuilt/kernel 仍缺失"
+          echo "== recovery/root 关键文件 =="
+          ls -l "$DST/recovery/root/system/etc/twrp.flags" \
+                "$DST/recovery/root/system/bin/busybox" 2>/dev/null || true
+
+      - name: 构建 recoveryimage
+        run: |
+          set -e
+          cd android-src
+          export USE_CCACHE=1
+          export CCACHE_DIR="$PWD/.ccache"
+          export LC_ALL=C
+          source build/envsetup.sh
+          lunch "${LUNCH_TARGET}-eng"
+          mka recoveryimage
+          echo "== 产物 =="
+          ls -l out/target/product/m2461/recovery.img || \
+            ls -l out/target/product/*/recovery.img
+
+      - name: 上传 recovery 构件
+        run: |
+          set -e
+          cd android-src
+          IMG=$(find out/target/product -name recovery.img | head -1)
+          test -n "$IMG" || { echo "::error::未找到 recovery.img"; exit 1; }
+          mkdir -p ../dist
+          cp -f "$IMG" "../dist/recovery-${SHORT_SHA}.img"
+          ( cd ../dist && sha256sum "recovery-${SHORT_SHA}.img" > "recovery-${SHORT_SHA}.img.sha256" )
+          ls -l ../dist
+        env:
+          SHORT_SHA: ${{ steps.names.outputs.short_sha }}
+
+      - name: 上传构件
+        uses: actions/upload-artifact@v4
+        with:
+          name: recovery-${{ steps.names.outputs.short_sha }}
+          path: dist/recovery-*.img*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 发布 Release（需显式开启）
+        if: ${{ inputs.publish_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: recovery-r${{ steps.names.outputs.date }}-${{ steps.names.outputs.short_sha }}
+          name: Recovery ${{ steps.names.outputs.short_sha }}
+          body: |
+            魅族 21（M2461）AERA/TWRP recovery 镜像。
+
+            刷入（fastboot）：
+            ```
+            fastboot flash recovery_a recovery-${{ steps.names.outputs.short_sha }}.img
+            fastboot flash recovery_b recovery-${{ steps.names.outputs.short_sha }}.img
+            ```
+
+            刷机前请备份原 recovery 分区，操作风险自担。
+          files: dist/recovery-*.img
+
+      - name: 失败时上传日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recovery-build-logs-${{ steps.names.outputs.short_sha }}
+          path: |
+            android-src/out/error.log
+            android-src/out/soong.log
+            android-src/out/*.log
+          if-no-files-found: ignore
+          retention-days: 7
