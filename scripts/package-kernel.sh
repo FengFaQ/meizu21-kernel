@@ -80,19 +80,19 @@ supported.patchlevels=
 supported.vendorpatchlevels=
 '; }
 
-# 魅族 21 的 boot 分区在 recovery.fstab 中明确为
-# /dev/block/bootdevice/by-name/boot（raw emmc，无 slotselect，A-only）。
-# 直接给完整路径走 ak3-core.sh 的 /dev/* 分支，避免其 plistboot 遍历
-# （boot/BOOT/LNX/… 名字）在 UEFI 设备的 by-name 下匹配不到而报
-# "Unable to determine boot partition"。若真机该软链接缺失，仍会报错。
-BLOCK=/dev/block/bootdevice/by-name/boot
-IS_SLOT_DEVICE=0
+# 魅族 21 为 A/B 槽位设备（docs/VERIFICATION-486-SUMMARY.md 实测刷入 boot_a）。
+# boot 分区带 slot 后缀（boot_a/boot_b），无无后缀的 boot 分区。
+# 因此 BLOCK=boot + IS_SLOT_DEVICE=1：由核心脚本从 ro.boot.slot_suffix
+# 探测当前槽位并自动补 _a/_b，避免 A-only 下找无后缀 boot 而找不到。
+# 魅族 21 的 boot 分区承载内核 Image（含 ramdisk + dtb，非 init_boot 分离）。
+BLOCK=boot
+IS_SLOT_DEVICE=1
 RAMDISK_COMPRESSION=auto
 PATCH_VBMETA_FLAG=auto
 
 . tools/ak3-core.sh
 
-# A-only 设备：boot 分区承载内核。魅族 21 的 boot 必须含 ramdisk。
+# A/B 设备：boot 分区承载内核（含 ramdisk + dtb）。IS_SLOT_DEVICE=1 已自动补 slot 后缀。
 split_boot
 if [ ! -f ramdisk.cpio.gz ] && [ ! -f ramdisk.cpio ]; then
   abort " 未在 boot.img 中找到 ramdisk；这不是魅族 21 的 boot 镜像？"
