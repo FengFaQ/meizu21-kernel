@@ -30,6 +30,7 @@ on:
       - 'kernel/src/**'
       - 'dt/**'
       - 'patches/**'
+      - 'scripts/**'
       - '.github/workflows/build-kernel.yml'
       - '.github/scripts/**'
   pull_request:
