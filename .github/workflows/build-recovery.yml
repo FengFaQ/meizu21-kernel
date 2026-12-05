@@ -133,6 +133,12 @@ jobs:
         run: |
           set -e
           cd android-src
+          # 双保险：git 索引里的 exec bit 在 checkout 后可能丢失（core.filemode=false、
+          # 归档/镜像传输等），显式 chmod 与 build-kernel.yml:207 的做法一致。
+          # 注意必须在 cd android-src 之后执行：下面正是以 ../.github/scripts/ 相对路径
+          # 调用该脚本，若在仓库根目录 chmod 同一相对路径会指向仓库的父目录而失败。
+          # 缺 exec bit 时直接执行会报 line 8: ../.github/scripts/gh-retry.sh: Permission denied (exit 126)。
+          chmod +x ../.github/scripts/gh-retry.sh
           UP="${DEVICE_TREE_UPSTREAM}"
           REF="${DT_REF}"
           TMP=$(mktemp -d)
