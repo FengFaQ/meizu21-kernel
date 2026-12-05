@@ -1,0 +1,14 @@
+# module=stm_st54se_gpio kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/stm_st54se_gpio stm_st54se_gpio.ko
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/stm_st54se_gpio/st54spi_gpio.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/stm_st54se_gpio/stm_st54se_gpio.mod' is up to date.
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/stm_st54se_gpio/stm_st54se_gpio.o
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/stm_st54se_gpio/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/stm_st54se_gpio/stm_st54se_gpio.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/stm_st54se_gpio/stm_st54se_gpio.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/stm_st54se_gpio/stm_st54se_gpio.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=1.8s rc=0

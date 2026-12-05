@@ -1,0 +1,42 @@
+# module=msm_video kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video video.ko VIDEO_ROOT=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver CONFIG_ARCH_PINEAPPLE=y CONFIG_MSM_VIDC_PINEAPPLE=y
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/platform/pineapple/src/pineapple.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/platform/cliffs/src/cliffs.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/variant/iris33/src/msm_vidc_buffer_iris33.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/variant/iris33/src/msm_vidc_power_iris33.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/variant/iris33/src/msm_vidc_bus_iris33.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/variant/iris33/src/msm_vidc_clock_iris33.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/variant/iris33/src/msm_vidc_iris33.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/platform/common/src/msm_vidc_platform.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/variant/common/src/msm_vidc_variant.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/msm_vidc_v4l2.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/msm_vidc_vb2.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/msm_vidc.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/msm_vdec.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/msm_venc.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/msm_vidc_driver.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/msm_vidc_state.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/msm_vidc_control.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/msm_vidc_buffer.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/msm_vidc_power.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/msm_vidc_probe.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/resources.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/firmware.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/msm_vidc_debug.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/msm_vidc_memory.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/msm_vidc_fence.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/venus_hfi.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/venus_hfi_queue.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/hfi_packet.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/../video/driver/vidc/src/venus_hfi_response.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/video.mod' is up to date.
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/video.o
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/video.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/video.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/video-driver/video/video.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=11.1s rc=0
