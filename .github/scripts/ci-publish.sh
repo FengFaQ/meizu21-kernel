@@ -39,7 +39,7 @@ mkdir -p "$WORK/pkg/$DEST"
 # 跳过超大文件（GitHub 单文件 100MB 限制；留占位说明）
 MAX_BYTES=$((50 * 1024 * 1024))
 
-if [ -d "$SRC" ] && [ -n "$(find "$SRC" -type f | head -1)" ]; then
+if [ -d "$SRC" ] && [ -n "$(find "$SRC" -type f 2>/dev/null | head -1 || true)" ]; then
   while IFS= read -r f; do
     rel="${f#$SRC/}"
     sz=$(stat -c %s "$f" 2>/dev/null || echo 0)
@@ -97,5 +97,11 @@ fi
 echo "::group::ci-publish 摘要"
 echo "分支: $BRANCH"
 echo "路径: $DEST"
-find "$WORK/repo/$DEST" -type f 2>/dev/null | sed 's#^#  #' | head -50
+# 用变量缓冲后再截断，避免 `head` 提前关闭管道使 find/sed 收到 SIGPIPE，
+# 而 `set -o pipefail` 又把该信号转为非零退出，导致「push 已成功但 step 仍报 failure」。
+mapfile -t _files < <(find "$WORK/repo/$DEST" -type f 2>/dev/null | sed 's#^#  #')
+for _f in "${_files[@]:0:50}"; do
+  printf '%s\n' "$_f"
+done
+[ "${#_files[@]}" -gt 50 ] && echo "  ...(共 ${#_files[@]} 个文件，仅显示前 50)"
 echo "::endgroup::"
