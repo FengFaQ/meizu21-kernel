@@ -23,6 +23,11 @@ on:
         description: '发布到 GitHub Release'
         type: boolean
         default: false
+  # 手动触发：改动 .github/trigger/modules.txt 可单独重跑本工作流（无需 token）
+  push:
+    branches: [main]
+    paths:
+      - '.github/trigger/modules.txt'
   # 由 01 号工作流在 main 分支成功后自动接续
   workflow_run:
     workflows: ['01 · 内核编译（AK3）']
