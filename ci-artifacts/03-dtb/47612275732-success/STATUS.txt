@@ -1,0 +1,6 @@
+workflow: 03-dtb
+run_id: 47612275732
+conclusion: success
+sha: 14893e324a9d45af509a0369b331ca325c6cb867
+time: 2026-12-06T05:17:32Z
+files: 3
