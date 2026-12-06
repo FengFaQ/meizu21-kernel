@@ -1,0 +1,6 @@
+workflow: 01-kernel-finasu
+run_id: 47616870297
+conclusion: failure
+sha: 24d99fc0c4d232c0d7c2ede129c141c62c44de0f
+time: 2026-12-06T06:15:48Z
+files: 1
