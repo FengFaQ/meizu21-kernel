@@ -333,6 +333,10 @@ jobs:
             || { echo "::error::自述行的 variant 与矩阵不一致: $LINE"; exit 1; }
           echo "KSU_REPO_EFFECTIVE=$(printf '%s' "$LINE" | sed -n 's/.*repo=\([^ ]*\).*/\1/p')" >> "$GITHUB_ENV"
           echo "KSU_COMMIT_EFFECTIVE=$(printf '%s' "$LINE" | sed -n 's/.*commit=\([^ ]*\).*/\1/p')" >> "$GITHUB_ENV"
+          # 证书出身（只有 finasu 的自述行带这两个字段）。非 finasu 时解析结果为空串，
+          # 正好让 package-kernel.sh 的「不应有证书出身」断言保持为真。
+          echo "KSU_CERT_ASSET_EFFECTIVE=$(printf '%s' "$LINE" | sed -n 's/.*cert_asset=\([^ ]*\).*/\1/p')" >> "$GITHUB_ENV"
+          echo "KSU_CERT_SIZE2_EFFECTIVE=$(printf '%s' "$LINE" | sed -n 's/.*cert_size2=\([^ ]*\).*/\1/p')" >> "$GITHUB_ENV"
 
       - name: 配置并编译内核
         run: |
@@ -528,7 +532,15 @@ jobs:
           fi
           export KSU_REPO="${KSU_REPO_EFFECTIVE:-}"
           export KSU_COMMIT="${KSU_COMMIT_EFFECTIVE:-}"
-          echo "打包用上游：repo=${KSU_REPO:-<none>} commit=${KSU_COMMIT:-<none>}"
+          # 证书出身同样只能来自集成步骤的自述行。finasu 缺它就要在打包步硬失败：
+          # 少了这一行，包本身讲不出「信任的是哪个 APK」，几周后只能翻 CI 日志。
+          export KSU_CERT_ASSET="${KSU_CERT_ASSET_EFFECTIVE:-}"
+          export KSU_CERT_SIZE2="${KSU_CERT_SIZE2_EFFECTIVE:-}"
+          if [ "$VARIANT" = "finasu" ]; then
+            : "${KSU_CERT_ASSET:?集成步骤未回填 cert_asset —— 回填链断了，finasu 包无法记录证书出身}"
+            : "${KSU_CERT_SIZE2:?集成步骤未回填 cert_size2 —— 回填链断了，finasu 包无法记录证书出身}"
+          fi
+          echo "打包用上游：repo=${KSU_REPO:-<none>} commit=${KSU_COMMIT:-<none>} cert_asset=${KSU_CERT_ASSET:-<none>}"
 
           set -o pipefail
           ./scripts/package-kernel.sh \
@@ -552,6 +564,11 @@ jobs:
           BI_KSU_COMMIT=$(sed -n 's/^ksu_commit=//p' ci-out/logs/build-info-${VARIANT}.txt | head -n1)
           test "$BI_KSU_COMMIT" = "${KSU_COMMIT:-none}" \
             || { echo "::error::.build-info 的 ksu_commit='$BI_KSU_COMMIT' 与集成回填 '$KSU_COMMIT' 不一致"; exit 1; }
+          # 证书出身的终点校验：.build-info 记的资产名必须与自述行回填的逐字相同。
+          # 这是「包本身能回答信任的是哪个 APK」的唯一保证。
+          BI_CERT_ASSET=$(sed -n 's/^ksu_cert_asset=//p' ci-out/logs/build-info-${VARIANT}.txt | head -n1)
+          test "$BI_CERT_ASSET" = "${KSU_CERT_ASSET:-none}" \
+            || { echo "::error::.build-info 的 ksu_cert_asset='$BI_CERT_ASSET' 与集成回填 '${KSU_CERT_ASSET:-none}' 不一致"; exit 1; }
           case "$ZIP_NAME" in
             "meizu21-M2461-${VARIANT}-${SHORT_SHA}-AnyKernel3.zip") ;;
             *) echo "::error::zip 名 '$ZIP_NAME' 不符合命名契约"; exit 1 ;;

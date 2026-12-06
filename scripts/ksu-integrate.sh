@@ -85,6 +85,10 @@ DEFCONFIG=
 COMMIT=
 CERT_SIZE=${KSU_CERT_SIZE-}
 CERT_HASH=${KSU_CERT_HASH-}
+# 证书出身：本次用的管理器 APK 资产名（动态提取时是 Release 里的文件名，
+# 显式传入时是 KSU_CERT_ASSET 或 'explicit'）。它只进 .build-info 与日志，
+# asset id 只进日志 —— 包内留名字是为了几周后还能答「这份包信任的是哪个 APK」。
+CERT_ASSET=${KSU_CERT_ASSET-}
 DRY_RUN=0
 
 while [ $# -gt 0 ]; do
@@ -125,6 +129,19 @@ if [ "$VARIANT" = stock ]; then
   exit 0
 fi
 
+# 证书参数必须成对：只给一半时静默转去动态提取，会让人以为「我指定了证书」，
+# 实际用的是上游最新 APK 的值，与 .build-info 记下的出身对不上。
+if { [ -n "$CERT_SIZE" ] || [ -n "$CERT_HASH" ]; } \
+   && ! { [ -n "$CERT_SIZE" ] && [ -n "$CERT_HASH" ]; }; then
+  die "证书参数必须成对给出（当前 CERT_SIZE='$CERT_SIZE' CERT_HASH='$CERT_HASH'）
+  处置：同时给 --cert-size 与 --cert-hash；或两者都不给，让脚本从上游 Release 动态提取。"
+fi
+# 证书只对 finasu 有意义；给了却没用在 finasu 上，是调用方搞错了变体。
+if [ "$VARIANT" != finasu ] && { [ -n "$CERT_SIZE" ] || [ -n "$CERT_HASH" ]; }; then
+  die "变体 $VARIANT 不接受证书参数（证书注入只用于 finasu）
+  处置：去掉 --cert-size/--cert-hash，或改用 --variant finasu。"
+fi
+
 # ---------------------------------------------------------------------------
 # 变体 → 上游参数
 # ---------------------------------------------------------------------------
@@ -162,11 +179,88 @@ print(os.path.abspath(os.path.normpath(sys.argv[1])))
 PY
 )
 
+# 两个"内核"变量名很像但毫无关系，这里一次说清，后面不再重复：
+#   KSU_KERNEL = 上游 KSU 仓库 clone 下来的 kernel/ 子目录（里面是 Kbuild/Kconfig）
+#   KERNEL_SRC = 我们自己的内核源码树根（make -C 的那个目录）
 KSU_DIR=$WORK_ABS/$VARIANT/KernelSU
 KSU_KERNEL=$KSU_DIR/kernel
 DRIVER_DIR=$KERNEL_SRC/drivers
 LINK_PATH=$DRIVER_DIR/kernelsu
 STAMP=$WORK_ABS/$VARIANT/.ksu-integrate.stamp
+
+# ---------------------------------------------------------------------------
+# 符号守卫的两组表（必须在 dry-run 之前定义，dry-run 要把它们打印出来）
+#
+# 分成两组的理由：这两组查的**不是同一个对象**。
+#   A 组查上游 KSU 仓库的 kernel/Kconfig —— 是「上游有没有声明这个符号」。
+#   B 组查我们自己的内核树 —— 是「内核能不能提供这个符号」。
+# 曾经它们被混成一个 SYMS 数组，统一拿去 $KSU_KERNEL/Kconfig 里 grep，
+# 于是 KALLSYMS_ALL/KPROBES/EXT4_FS 三个内核符号在上游 KSU 里必然 0 命中，
+# 三个 SU 变体在集成步 3~4 秒即死（run 47616870297，job 145978991098/1112/1115）。
+# 混组不是因为数组写错，是因为「运行前提」四个字没写清「谁提供这个前提」：
+# 它们确实是运行前提，但提供者是内核，不是 KSU。
+# ---------------------------------------------------------------------------
+
+# A 组：上游 KSU 的 Kconfig。注意 KSU_API_KCONFIG 指「上游仓库的 kernel/ 子目录」，
+# 不是我们的内核树（内核树是 $KERNEL_SRC，两者毫无关系）。
+KSU_API_KCONFIG=$KSU_KERNEL/Kconfig
+
+# B 组：内核符号 → 提供它的 Kconfig，用精确路径而不是全树 grep
+#（全树 75,288 个文件既慢，又可能命中帮助文本里的同名字样）。
+# 三条路径均已用 `git show HEAD:<path> | grep -nE '^\s*config <SYM>\s*$'` 复核：
+#   KALLSYMS_ALL  kernel/src/init/Kconfig:1756
+#   KPROBES       kernel/src/arch/Kconfig:40      ← 不在 kernel/kprobes/ 下
+#   EXT4_FS       kernel/src/fs/ext4/Kconfig:29
+KERNEL_SYM_PATHS=(
+  'KALLSYMS_ALL:init/Kconfig'
+  'KPROBES:arch/Kconfig'
+  'EXT4_FS:fs/ext4/Kconfig'
+)
+
+# A 组符号：通用 KSU + 变体专属（sukisu 该分支 Kconfig 无 KSU_SUSFS 条目）
+SYMS_KSU=(KSU)
+case "$VARIANT" in
+  sukisu) : ;;
+  bakasu) SYMS_KSU+=(KSU_TRACEPOINT_HOOK KSU_MANUAL_HOOK KSU_SUSFS) ;;
+  finasu) SYMS_KSU+=(KSU_HOOK_TRACEPOINT KSU_HOOK_SUSFS_INLINE KSU_SUSFS) ;;
+esac
+
+# 自述行的证书后缀：只有 finasu 带这两段字段，其它变体返回空串。
+# 为什么只给 finasu：证书注入是它的专属步骤，sukisu/bakasu 没有「信任哪个 APK」
+# 这个问题；给它们也加字段只会让 .build-info 多两个恒为 none 的噪音行。
+cert_suffix() {
+  [ "$VARIANT" = finasu ] || return 0
+  # 出身要能自己推导：dry-run 不调用 resolve_finasu_cert（那是写动作前的阶段），
+  # 所以 CERT_ASSET 可能还没被赋值。此时「size 与 hash 都显式给了」只可能来自
+  # 显式传入，答 explicit 比答 none 诚实——none 会让人以为没有证书。
+  # 只给一半不算：那种输入会在真实执行时被忽略并转去动态提取（见入口处互斥校验）。
+  local asset=${CERT_ASSET:-}
+  if [ -z "$asset" ]; then
+    if [ -n "$CERT_SIZE" ] && [ -n "$CERT_HASH" ]; then asset=explicit; else asset=none; fi
+  fi
+  printf ' cert_asset=%s cert_size2=%s' "$asset" "${CERT_SIZE:-none}"
+}
+
+# 表格渲染：dry-run 用它打印「符号 | 检查对象 | 命中路径」。
+# A 组的命中路径在 clone 之前不存在，故如实标注而不是假装查过。
+print_symbol_tables() {
+  local item sym rel path
+  log "SYMS_A（查上游 KSU Kconfig，共 ${#SYMS_KSU[@]} 个）"
+  for sym in "${SYMS_KSU[@]}"; do
+    log "  A | $sym | $KSU_API_KCONFIG | (clone 后才校验，现为计划值)"
+  done
+  log "SYMS_B（查内核树，共 ${#KERNEL_SYM_PATHS[@]} 个）"
+  for item in "${KERNEL_SYM_PATHS[@]}"; do
+    sym=${item%%:*}
+    rel=${item#*:}
+    path=$KERNEL_SRC/$rel
+    if [ -f "$path" ]; then
+      log "  B | $sym | $KERNEL_SRC | $path（存在）"
+    else
+      log "  B | $sym | $KERNEL_SRC | $path（不存在！）"
+    fi
+  done
+}
 
 # dir= 的计划值：非 dry-run 时会用 realpath 覆盖成真实解析结果
 PLANNED_DIR=$("$PY" - "$KSU_KERNEL" <<'PY'
@@ -174,6 +268,44 @@ import os, sys
 print(os.path.abspath(os.path.normpath(sys.argv[1])))
 PY
 )
+
+# ---------------------------------------------------------------------------
+# 符号守卫（函数定义放在这里：dry-run 之后就要用到 B 组，A 组用到时才调）
+# ---------------------------------------------------------------------------
+# A 组守卫：上游 KSU Kconfig 必须**声明**这些符号。
+# 失败含义 = 「上游改名/删了这个符号」，处置是人工核对本变体的配置行。
+check_upstream_symbols() {
+  local sym
+  for sym in "$@"; do
+    grep -qsE "^[[:space:]]*config[[:space:]]+${sym}[[:space:]]*$" "$KSU_API_KCONFIG" && continue
+    die "上游 KSU 未声明 config $sym（$KSU_REPO@$PIN_SHA）
+  检查对象：$KSU_API_KCONFIG  ← 上游仓库的 kernel/ 子目录，不是我们的内核树
+  诊断：grep -nE '^[[:space:]]*config[[:space:]]+$sym' $KSU_API_KCONFIG → 无命中
+  处置：上游改名/删除了该符号，需人工确认本变体的配置行。不要静默跳过。"
+  done
+}
+
+# B 组守卫：内核树必须**能提供**这些符号（否则写进 defconfig 也是废行）。
+# 失败含义 = 「内核侧没有这个符号 / 内核树布局变了」，与上游 KSU 无关。
+# 为什么值得提前查：kconfig 遇到未定义符号会**静默丢弃、只告警**，
+# 等产物自检 grep out/.config 报错时已经编译了十几分钟；这里几秒钟就能报。
+check_kernel_symbols() {
+  local item sym rel path
+  for item in "${KERNEL_SYM_PATHS[@]}"; do
+    sym=${item%%:*}
+    rel=${item#*:}
+    path=$KERNEL_SRC/$rel
+    [ -f "$path" ] || die "内核树无法提供 config $sym —— 该 Kconfig 文件不存在：$path
+  检查对象：$KERNEL_SRC（我们的内核树），与上游 KSU 无关
+  处置：内核 Kconfig 布局变了；查清 config $sym 现在由哪个文件提供，更新脚本里的 KERNEL_SYM_PATHS。"
+    grep -qsE "^[[:space:]]*config[[:space:]]+${sym}[[:space:]]*$" "$path" && continue
+    die "内核树无法提供 config $sym —— 这行写进 defconfig 也不会生效
+  检查对象：$path  ← 我们的内核树，与上游 KSU 无关
+  诊断：grep -nE '^[[:space:]]*config[[:space:]]+$sym' $path → 无命中
+  后果：kconfig 会静默丢弃该行、只告警；直到产物自检 grep out/.config 才发现，
+        那时已编译十几分钟。所以在这里提前失败。"
+  done
+}
 
 # ---------------------------------------------------------------------------
 # dry-run 判定 → 平台闸门 → 写动作
@@ -192,6 +324,7 @@ if [ "$DRY_RUN" = 1 ]; then
   log "kernel-src   : $KERNEL_SRC"
   log "work         : $WORK_ABS"
   log "defconfig    : $DEFCONFIG"
+  print_symbol_tables
   log "would clone  : gh-retry git $KSU_DIR $KSU_REPO -b $KSU_BRANCH → git checkout --detach $PIN_SHA"
   log "would link   : ln -sfn <rel($KSU_KERNEL → $DRIVER_DIR)> $LINK_PATH"
   log "would append : obj-\$(CONFIG_KSU) += kernelsu/  →  $DRIVER_DIR/Makefile"
@@ -208,8 +341,8 @@ if [ "$DRY_RUN" = 1 ]; then
     *) log "would inject : （本变体无证书注入）" ;;
   esac
   log "dir (计划值) : $PLANNED_DIR"
-  printf 'KSU_INTEGRATE variant=%s repo=%s commit=%s dir=%s\n' \
-    "$VARIANT" "$KSU_REPO" "$PIN_SHA" "$PLANNED_DIR"
+  printf 'KSU_INTEGRATE variant=%s repo=%s commit=%s dir=%s%s\n' \
+    "$VARIANT" "$KSU_REPO" "$PIN_SHA" "$PLANNED_DIR" "$(cert_suffix)"
   exit 0
 fi
 
@@ -224,6 +357,19 @@ fi
 
 command -v "$PY" >/dev/null 2>&1 || die "缺少 python 解释器（$PY）：本脚本用纯 stdlib 做文本手术，CI 上 apt 已装 python3。可用 PYTHON=<path> 指定。"
 command -v git >/dev/null 2>&1 || die "缺少 git"
+
+# ---------------------------------------------------------------------------
+# 0) 内核侧符号守卫（B 组）—— 位置在 clone 与三步挂载之前
+# ---------------------------------------------------------------------------
+# B 组只读 $KERNEL_SRC，不依赖上游 clone，所以没有理由排在 clone 之后。
+# 代价在 run 47616870297 里看得很清楚：06:16:07.390 建符号链接 → .393 追加
+# Makefile → .495 插入 Kconfig source → .498 才 die。一个「内核侧不可能满足」
+# 的错误，先污染了工作树三处才报出来，而工作树一旦脏了，下一次重跑就要靠
+# 幂等逻辑去收拾。前移之后同一个错误在几秒内、且在任何写动作之前失败。
+#
+# 注意：A 组不能前移 —— 它查的是上游 kernel/Kconfig，clone 之前那个文件不存在。
+# dry-run 里两者都只打印「计划值」，不假装查过（见 print_symbol_tables）。
+check_kernel_symbols
 
 # ---------------------------------------------------------------------------
 # 幂等：stamp 命中且挂载点全部正确 → 直接复用，不重复 clone/追加
@@ -291,8 +437,15 @@ link_is_ok() {
 if integration_is_current && link_is_ok; then
   log "已集成且与 stamp 一致（variant=$VARIANT commit=$PIN_SHA），跳过写动作"
   RESOLVED_DIR=$(realpath -- "$KSU_KERNEL")
-  printf 'KSU_INTEGRATE variant=%s repo=%s commit=%s dir=%s\n' \
-    "$VARIANT" "$KSU_REPO" "$PIN_SHA" "$RESOLVED_DIR"
+  # 复用路径也要把证书出身念出来，否则第二次跑同一个变体时自述行会掉字段，
+  # 下游 .build-info 就会写成 none —— 那正是回填链断点的形状。
+  if [ "$VARIANT" = finasu ]; then
+    CERT_ASSET=${CERT_ASSET:-$(sed -n 's/^cert_asset=//p' "$STAMP" | head -n1)}
+    CERT_SIZE=${CERT_SIZE:-$(sed -n 's/^cert_size=//p' "$STAMP" | head -n1)}
+    CERT_ASSET=${CERT_ASSET:-none}
+  fi
+  printf 'KSU_INTEGRATE variant=%s repo=%s commit=%s dir=%s%s\n' \
+    "$VARIANT" "$KSU_REPO" "$PIN_SHA" "$RESOLVED_DIR" "$(cert_suffix)"
   exit 0
 fi
 
@@ -412,7 +565,8 @@ fi
 # 3) defconfig 托管块（幂等：先删旧块再写新块）
 # ---------------------------------------------------------------------------
 variant_config_lines() {
-  # 通用：KSU 必须内建（=y 不是 =m），KALLSYMS_ALL/KPROBES/EXT4_FS 是运行前提
+  # 通用：KSU 必须内建（=y 不是 =m）；KALLSYMS_ALL/KPROBES/EXT4_FS 是**内核侧**
+  # 运行前提，由内核 Kconfig 提供（不是上游 KSU 声明），本脚本只写入不校验其来源。
   printf '%s\n' \
     'CONFIG_KSU=y' \
     'CONFIG_KALLSYMS_ALL=y' \
@@ -438,26 +592,9 @@ variant_config_lines() {
   esac
 }
 
-KCONFIG_FILE=$KSU_KERNEL/Kconfig
-
-# 符号存在性守卫：显式写入的每个符号都必须真在 Kconfig 里，否则是可诊断的集成失败
-check_symbols() {
-  local sym
-  for sym in "$@"; do
-    if ! grep -qsE "^[[:space:]]*config[[:space:]]+${sym}[[:space:]]*$" "$KCONFIG_FILE"; then
-      die "上游 Kconfig 中没有 config $sym（$KSU_REPO@$PIN_SHA）
-  诊断：grep -nE '^[[:space:]]*config[[:space:]]+$sym' $KCONFIG_FILE → 无命中
-  处置：上游可能改名/删除该符号；不要静默跳过，需人工确认本变体的配置行。"
-    fi
-  done
-}
-
-SYMS=(KSU KALLSYMS_ALL KPROBES EXT4_FS)
-case "$VARIANT" in
-  bakasu) SYMS+=(KSU_TRACEPOINT_HOOK KSU_MANUAL_HOOK KSU_SUSFS) ;;
-  finasu) SYMS+=(KSU_HOOK_TRACEPOINT KSU_HOOK_SUSFS_INLINE KSU_SUSFS) ;;
-esac
-check_symbols "${SYMS[@]}"
+# A 组守卫：clone 之后才校验（上游 Kconfig 此刻才存在）。
+# B 组守卫已在上面提前调用 —— 它只依赖内核树，不需要等 clone。
+check_upstream_symbols "${SYMS_KSU[@]}"
 
 BLOCK_TEXT=$(variant_config_lines)
 "$PY" - "$DEFCONFIG" "$VARIANT" "$PIN_SHA" "$BLOCK_TEXT" <<'PY'
@@ -511,6 +648,7 @@ resolve_finasu_cert() {
   # 三级来源：参数/环境 → 环境 → CI 动态取
   if [ -n "$CERT_SIZE" ] && [ -n "$CERT_HASH" ]; then
     log "证书来源：命令行/环境显式给定"
+    CERT_ASSET=${CERT_ASSET:-explicit}
     return 0
   fi
 
@@ -581,6 +719,7 @@ PY
   CERT_HASH=$(printf '%s' "$info" | awk '{print $2}')
   [ -n "$CERT_SIZE" ] && [ -n "$CERT_HASH" ] || die "证书提取结果为空（APK：$apk_name）"
   log "证书提取成功：APK=$apk_name bytes=$apk_size size=$CERT_SIZE sha256=$CERT_HASH"
+  CERT_ASSET=$apk_name
   printf 'KSU_CERT_ASSET=%s bytes=%s id=%s size=%s sha256=%s\n' \
     "$apk_name" "$apk_size" "$apk_id" "$CERT_SIZE" "$CERT_HASH"
 }
@@ -684,11 +823,14 @@ RESOLVED_DIR=$(realpath -- "$KSU_KERNEL")
   printf 'dir=%s\n' "$RESOLVED_DIR"
   printf 'kernel_src=%s\n' "$KERNEL_SRC"
   printf 'defconfig=%s\n' "$DEFCONFIG"
-  [ "$VARIANT" = finasu ] && printf 'cert_size=%s\ncert_sha256=%s\n' "$CERT_SIZE" "$CERT_HASH"
+  if [ "$VARIANT" = finasu ]; then
+    printf 'cert_asset=%s\n' "${CERT_ASSET:-none}"
+    printf 'cert_size=%s\ncert_sha256=%s\n' "$CERT_SIZE" "$CERT_HASH"
+  fi
   printf 'date=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 } > "$STAMP"
 
 log "集成完成：$VARIANT @ $PIN_SHA → $RESOLVED_DIR"
 
-printf 'KSU_INTEGRATE variant=%s repo=%s commit=%s dir=%s\n' \
-  "$VARIANT" "$KSU_REPO" "$PIN_SHA" "$RESOLVED_DIR"
+printf 'KSU_INTEGRATE variant=%s repo=%s commit=%s dir=%s%s\n' \
+  "$VARIANT" "$KSU_REPO" "$PIN_SHA" "$RESOLVED_DIR" "$(cert_suffix)"

@@ -3,9 +3,13 @@
 #
 # package-kernel.sh — 把内核 Image 打成可刷写的 AnyKernel3 zip。
 #
-# 魅族 21（M2461）为 A-only 设备，boot.img = 头 + Image + ramdisk + dtb(可能内嵌)。
-# 因此 Only-Image 替换是最小改动方案：保留原厂 ramdisk、dtb 与 cmdline，
-# 由 AnyKernel3 的 magiskboot 负责解包/重打包（AVB 由 magiskboot 处理）。
+# 魅族 21（M2461）为 A/B 槽位设备，且 boot 分区**只承载内核 Image**：
+# ramdisk 在 init_boot，dtb 在 vendor_boot（Flyme 12.6/12.7 的 boot.img 均为
+# header v4 + RAMDISK_SZ=0，实测见 MEIZU21/out/reports/10-12.7真机可刷性论证.md）。
+# 因此 Only-Image 替换是最小改动方案：保留原厂 boot 容器与 cmdline，
+# 由 AnyKernel3 的 magiskboot 负责解包/重打包。
+# 注意 AVB：magiskboot 只搬运原厂 vbmeta 字节，不重签；换内核后 boot 的 hash
+# descriptor 摘要必然失配。详见 MEIZU21/out/reports/10-12.7真机可刷性论证.md §B。
 #
 # 用法：package-kernel.sh <Image> <out-dir> [zip-name]
 #
@@ -13,8 +17,10 @@
 #   VARIANT     stock|sukisu|bakasu|finasu（默认 stock）；决定 .build-info 与 zip 名
 #   KSU_REPO    本变体集成的上游仓库（stock 时留空 → 写 none）
 #   KSU_COMMIT  本变体集成的上游 40 位 SHA（stock 时留空 → 写 none）
+#   KSU_CERT_ASSET   finasu 专用：证书出身的 APK 资产名（或 explicit）
+#   KSU_CERT_SIZE2   finasu 专用：第二信任槽证书的 DER 字节数（0xNNNN）
 #   AK3_REPO    默认 https://github.com/WildKernels/AnyKernel3
-#   AK3_BRANCH  默认 master
+#   AK3_BRANCH  默认 gki-2.0（该仓库没有 master 分支，默认分支就是 gki-2.0）
 #   AK3_LOCAL   （可选）本地已有的 AnyKernel3 目录，给出后不再联网克隆
 #   GH_MIRRORS  镜像前缀（空格分隔），传给 .github/scripts/gh-retry.sh
 set -euo pipefail
@@ -56,14 +62,35 @@ case "$VARIANT" in
 esac
 KSU_REPO=${KSU_REPO-}
 KSU_COMMIT=${KSU_COMMIT-}
+# 证书出身（只有 finasu 有）：这两个值由 build-kernel.yml 从 ksu-integrate.sh 的
+# 自述行回填。为什么必须进 .build-info：只记 sha256 的话，几周后没人能回答
+# 「这份包信任的是哪个 APK」。asset id 只进日志 —— 它是一次 API 查询的内部编号，
+# 不是资产的稳定身份（同一个文件重新上传会换 id），进包只会误导。
+KSU_CERT_ASSET=${KSU_CERT_ASSET-}
+KSU_CERT_SIZE2=${KSU_CERT_SIZE2-}
 if [ "$VARIANT" = stock ]; then
   KSU_REPO=none
   KSU_COMMIT=none
+  KSU_CERT_ASSET=none
+  KSU_CERT_SIZE2=none
 else
   [ -n "$KSU_REPO" ] || die "VARIANT=$VARIANT 时必须提供 KSU_REPO（或由 ksu-integrate.sh 输出回填）"
   [ -n "$KSU_COMMIT" ] || die "VARIANT=$VARIANT 时必须提供 KSU_COMMIT（40 位 SHA）"
   printf '%s' "$KSU_COMMIT" | grep -qE '^[0-9a-f]{40}$' \
     || die "KSU_COMMIT 必须是 40 位小写 hex，收到 '$KSU_COMMIT'"
+  if [ "$VARIANT" = finasu ]; then
+    # finasu 必须记下证书出身，否则出了「管理器显示未安装」只能靠翻 CI 日志。
+    [ -n "$KSU_CERT_ASSET" ] || die "VARIANT=finasu 时必须提供 KSU_CERT_ASSET（证书出身 APK 名，或 explicit）"
+    printf '%s' "$KSU_CERT_SIZE2" | grep -qE '^0x[0-9a-fA-F]{3,4}$' \
+      || die "VARIANT=finasu 时 KSU_CERT_SIZE2 必须是 0xNNNN 形式的十六进制（收到 '$KSU_CERT_SIZE2'）"
+  else
+    # 非 finasu 的变体没有证书维度：若外面传进来了，说明回填链把 finasu 的值
+    # 串到了别的变体，宁可停下也不要写进包。
+    [ -z "$KSU_CERT_ASSET" ] && [ -z "$KSU_CERT_SIZE2" ] \
+      || die "VARIANT=$VARIANT 不应有证书出身（收到 KSU_CERT_ASSET='$KSU_CERT_ASSET' KSU_CERT_SIZE2='$KSU_CERT_SIZE2'）"
+    KSU_CERT_ASSET=none
+    KSU_CERT_SIZE2=none
+  fi
 fi
 
 [ -f "$IMAGE" ] || die "找不到内核镜像: $IMAGE"
@@ -177,6 +204,9 @@ PY
   echo "variant=${VARIANT}"
   echo "ksu_repo=${KSU_REPO}"
   echo "ksu_commit=${KSU_COMMIT}"
+  # finasu 的证书出身。其它变体恒为 none（上面已经强制过）。
+  echo "ksu_cert_asset=${KSU_CERT_ASSET}"
+  echo "ksu_cert_size2=${KSU_CERT_SIZE2}"
   echo "image_sha256=$(sha256sum "$IMAGE" | cut -d' ' -f1)"
   echo "image_bytes=$(stat -c %s "$IMAGE")"
 } > "$AK3/.build-info"
