@@ -32,6 +32,21 @@
 12.7 的 FDT#2 与 12.6 的基础树同源同版本：把 overlay 触碰的路径排除后，两者在
 **3,516 条共同路径上只有 12 处 phandle 数值差异、0 处属性内容差异、0 处节点增删**。
 
+「排除」的定义（口径，2026-12-06 12:56 补；缺了它这 3,516 复现不出来）：
+
+```
+common        = 12.7 与 base-fdt2 的共有属性路径                    → 3,593
+prop_touched  = common 中属性值与 base-fdt2 不同的                  →    66
+child_touched = common 中被 overlay 追加了子节点的                  →    30
+touched       = prop_touched | child_touched                       →    77
+scope         = common 中排除 touched 的                            → 3,516 ✔
+scope 内 12.6 vs 12.7 的 phandle 不同                                →    12 ✔
+scope 内非 phandle 的属性内容不同                                    →     0 ✔
+```
+
+即「被 overlay 改过属性**或**被追加过子节点」的路径都排除；`diff-clean.json` 的
+`base.compared = 3516` 与这个口径一致（old = 12.6，new = 12.7）。
+
 ## 2. 12 处基础树 phandle 差异（12.7 相对 12.6）
 
 全部集中在 `/soc` 的音频与电源域子树上，属于 phandle 编号整体平移 1 位，
@@ -66,8 +81,34 @@
 
 ### 3.2 phandle 重新编号（47 处）
 
-overlay 内的 501 个 phandle 用 `delta = max(base phandle)` 平移，12.7 的 base 分配与 12.6
-有 12 处差异（见 §2），导致 overlay 部分整体错位，最终表现为 47 处属性的 phandle 数值不同：
+overlay 内的 501 个节点声明了 phandle，合并进运行时树后其中 475 个路径是 base 里没有的新节点
+（其余 26 个与 base 路径重合）；运行时树共 1,998 个 phandle = 基础树侧 1,523 + overlay 附加侧 475。
+
+这 47 处数值变化**不是**「12.7 的 base 分配与 12.6 不同」，恰恰相反：**是 12.6 偏离了厂商
+base 的分配，12.7 回归了它**。判据如下：
+
+- 26 处重编号中，16 处的路径在 `base-fdt2-pineapple-v2.dtb` 里；
+  **这 16 处 `12.6` 与 base 原值相同的为 0/16，`12.7` 与 base 原值相同的为 16/16**。
+- 另 10 处落在 overlay 新增节点上（base 里没有对应路径）。
+- 以 base-fdt2 的 1,523 条 phandle 路径为基准：`12.7 != base` 有 26 条、`12.6 != base` 有 42 条、
+  `12.6 != 12.7` 且都在 base 里的有 16 条，且 `12.7 != base` 是 `12.6 != base` 的子集。
+  （那 26 条两侧数值相同，属于 merge 流程对基础树侧的整体重排，与 12.6→12.7 这次变化无关。）
+- **注意口径**：「12.7 == base 原值 16/16」只在那 16 个重编号点上成立，不等于 12.7 整棵树等于
+  base-fdt2。那 26 条重合路径上 12.7 仍与 base 不同，只是与 12.6 的同位值相同。
+
+机制是**兄弟顺序**，不是 `delta` 平移：`qcom,qbt_handler` 在 `/soc` 下 12.6 位于第 424 位、
+12.7 位于第 431 位（base 也是 431）。phandle 按节点遍历顺序分配，它挪位后身后那 14 个节点整体
+前移 1、phandle 各减 1，它自己则从 `0x50f` 变成 `0x526`。merge.py 的 `delta = max(base phandle)`
+两次构建都相同（基础树侧 max 两侧都是 `0x07d7`，delta 差为 0），**不能**用来解释这次差异。
+
+另，§2 的 12 行表格记录的是**运行时树 12.6 → 12.7** 的变化（old = 12.6，new = 12.7），不是
+base 侧的分配差异；`diff-clean.json` 的 `base.changed` 与之同源，`removed_from_base` 与
+`added_to_base` 均为 0。
+
+以上数值的复现材料：`MEIZU21/out/reports/16-DTB对比与基线工具.md` §5.1–§5.6（dt-dev，2026-12-06），
+`out/reports/16-doc-claims.log` 逐条对照。本节于 2026-12-06 12:56 按该报告改正（原句见 git 历史）。
+
+47 处属性的 phandle 数值不同，逐条如下：
 
 | 路径 | 12.6 | 12.7 |
 | --- | --- | --- |
