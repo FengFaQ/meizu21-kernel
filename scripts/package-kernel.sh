@@ -84,7 +84,9 @@ supported.vendorpatchlevels=
 # boot 分区带 slot 后缀（boot_a/boot_b），无无后缀的 boot 分区。
 # 因此 BLOCK=boot + IS_SLOT_DEVICE=1：由核心脚本从 ro.boot.slot_suffix
 # 探测当前槽位并自动补 _a/_b，避免 A-only 下找无后缀 boot 而找不到。
-# 魅族 21 的 boot 分区承载内核 Image（含 ramdisk + dtb，非 init_boot 分离）。
+# 魅族 21 的 boot 分区**只承载内核 Image**：ramdisk 在 init_boot，dtb 在
+# vendor_boot（Flyme 12.6/12.7 的 boot.img 均为 header v4 + RAMDISK_SZ=0）。
+# 旧注释曾误写「含 ramdisk + dtb，非 init_boot 分离」，已被 12.7 实测证伪。
 BLOCK=boot
 IS_SLOT_DEVICE=1
 RAMDISK_COMPRESSION=auto
