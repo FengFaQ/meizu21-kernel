@@ -1,8 +1,9 @@
-name: 01 · 内核编译（AK3）
+name: 01 · 内核编译（AK3，多 SU 变体）
 
 # 魅族 21（M2461 / SM8650 / Linux 6.1.25 GKI）内核编译
 #   - 工具链：Android Clang/LLVM r487747c（与 BUILD.md 基线一致）
-#   - 产物：Image / System.map / vmlinux / Module.symvers / .config
+#   - 变体：stock / sukisu / bakasu / finasu（矩阵并行，各自独立 checkout+编译+打包）
+#   - 产物：Image / System.map / vmlinux / Module.symvers / .config + AnyKernel3 zip
 #   - 打包：AnyKernel3 zip（只替换 Image，保留原厂 ramdisk 与 dtb）
 #
 # 说明：本仓库有意不分发预编译二进制与可刷写镜像（见 README「不含的内容」）。
@@ -16,6 +17,10 @@ on:
         description: '发布到 GitHub Release（默认只保留构件）'
         type: boolean
         default: false
+      include_stock:
+        description: '同时构建 stock（纯原厂内核，作为其余变体的回归基线）'
+        type: boolean
+        default: true
       tag_prefix:
         description: 'Release 标签前缀'
         type: string
@@ -39,7 +44,7 @@ on:
       - 'kernel/src/**'
       - 'patches/**'
       - '.github/workflows/build-kernel.yml'
-  # 允许其他工作流复用（例如 recovery 需要同一颗 Image）
+  # 允许其他工作流复用（取 stock 的 Image 作为基线）
   workflow_call:
     inputs:
       publish_release:
@@ -50,12 +55,13 @@ on:
         default: 'kernel-r'
     outputs:
       image_artifact:
-        description: '含 Image 的构件名'
-        value: ${{ jobs.kernel.outputs.image_artifact }}
+        description: 'stock 变体的构件名（其余变体见 image_artifact_<variant>）'
+        value: ${{ jobs.prepare.outputs.image_artifact }}
 
 permissions:
   contents: write
 
+# 矩阵内的 job 共享同一个 group，避免多 run 交叉写 ci-artifacts 分支
 concurrency:
   group: kernel-${{ github.ref }}
   cancel-in-progress: false
@@ -69,14 +75,37 @@ env:
   LLVM_RELEASE_TAG: llvmorg-17.0.2
   LLVM_TARBALL: clang+llvm-17.0.2-x86_64-linux-gnu-ubuntu-22.04.tar.xz
   LLVM_RELEASE_BASE: https://github.com/llvm/llvm-project/releases/download/llvmorg-17.0.2
+  # 上游 KernelSU 系实现 pin：这里显式可见，升版本时人只需要看/改这一处；
+  # scripts/ksu-integrate.sh 内同名默认值是「未传 --commit 时的兜底」，两者同值。
+  KSU_REPO_SUKISU: SukiSU-Nova/SukiSU-Nova
+  KSU_SHA_SUKISU: 1439545f12bffe0263690ba862139b70ee5f20cf
+  KSU_REPO_BAKASU: Baka-SU/BakaSU
+  KSU_SHA_BAKASU: 8b98ae9133db451b18069e162fd888742f7d2dd3
+  KSU_REPO_FINASU: LyraVoid/FinaSU
+  KSU_SHA_FINASU: 0383600a527a0b37c07d64de2bc0419172d5b576
+  # AK3 母版：矩阵 job 之间不共享文件系统，$RUNNER_TEMP 也不跨 job，
+  # 所以无法"整个 run 只 clone 一次"。用 actions/cache 按不可变 commit 缓存，
+  # 未命中则各 job 自 clone（5 MB，代价远小于拆 prepare job 引入的依赖阻塞）。
+  AK3_REPO: WildKernels/AnyKernel3
+  AK3_BRANCH: gki-2.0
 
 jobs:
-  kernel:
-    name: 编译内核 Image
+  # ---------------------------------------------------------------------------
+  # prepare：只做「名字与 sha 的一次性决议」，不编译。
+  # 单独成一个 job 的原因：矩阵 job 无法互相依赖（matrix 展开后的 job id 不可枚举），
+  # 但它们需要同一个 run 级 short_sha / date / AK3 母版 commit。把这三样放进
+  # prepare 的 outputs，矩阵 job 就能各自独立并行，fail-fast: false 才有意义。
+  # ---------------------------------------------------------------------------
+  prepare:
+    name: 决议构件名与上游 pin
     runs-on: ubuntu-22.04
-    timeout-minutes: 350
+    timeout-minutes: 10
     outputs:
+      short_sha: ${{ steps.names.outputs.short_sha }}
+      date: ${{ steps.names.outputs.date }}
       image_artifact: ${{ steps.names.outputs.image_artifact }}
+      variants: ${{ steps.matrix.outputs.variants }}
+      ak3_master_commit: ${{ steps.ak3.outputs.commit }}
     steps:
       - name: 获取源码
         uses: actions/checkout@v4
@@ -86,12 +115,97 @@ jobs:
       - name: 计算构件名
         id: names
         run: |
+          set -euo pipefail
           SHORT_SHA=$(git rev-parse --short=8 HEAD)
+          test -n "$SHORT_SHA"
           DATE=$(date -u +%Y%m%d)
           echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "image_artifact=Image-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
-          echo "名称: Image-${SHORT_SHA} (${DATE})"
+          # workflow_call 的 output 语义固定为 stock（基线）
+          echo "image_artifact=Image-stock-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "名称: Image-stock-${SHORT_SHA} (${DATE})"
+
+      # 变体清单只有一个来源：include_stock 为 false 时去掉 stock。
+      # 用 json 输出给 fromJSON，避免在 yaml 里维护两份矩阵定义。
+      # 注意不能用 `cond && a || b` 三目写法——inputs.include_stock 为 false 时
+      # 左侧为假会落到 `|| 'true'`，把「关掉 stock」变成「打开 stock」。
+      - name: 决议变体矩阵
+        id: matrix
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+            # 非手动触发（push / pull_request / workflow_call）一律四变体全跑
+            JSON='["stock","sukisu","bakasu","finasu"]'
+          elif [ "${{ inputs.include_stock }}" = "false" ]; then
+            JSON='["sukisu","bakasu","finasu"]'
+          else
+            JSON='["stock","sukisu","bakasu","finasu"]'
+          fi
+          echo "variants=$JSON" >> "$GITHUB_OUTPUT"
+          echo "变体矩阵: $JSON"
+
+      # AK3 母版 commit 必须在 diff/build 之前解析并写进日志。
+      # cache key 用不可变 commit sha：用分支名当 key 会让"某个时刻的 gki-2.0"
+      # 冒充现值——同一个 key 命中不同内容，这正是全线在治的病。
+      - name: 解析 AK3 母版 commit
+        id: ak3
+        run: |
+          set -euo pipefail
+          chmod +x .github/scripts/gh-retry.sh
+          # ls-remote 走原生 + 镜像，拿到该分支当前指向的 commit
+          SHA=""
+          for base in "https://github.com/" "https://gh-proxy.org/https://github.com/" "https://gh-proxy.com/https://github.com/"; do
+            if OUT=$(git ls-remote --heads "${base}${AK3_REPO}.git" "$AK3_BRANCH" 2>/dev/null); then
+              SHA=$(printf '%s' "$OUT" | awk '{print $1}' | head -n1)
+              [ -n "$SHA" ] && break
+            fi
+          done
+          if [ -z "$SHA" ]; then
+            echo "::error::无法解析 ${AK3_REPO}@${AK3_BRANCH} 的 commit"
+            exit 1
+          fi
+          printf '%s' "$SHA" | grep -qE '^[0-9a-f]{40}$' || { echo "::error::解析到的 AK3 commit 非法: $SHA"; exit 1; }
+          echo "commit=$SHA" >> "$GITHUB_OUTPUT"
+          echo "AK3_MASTER_COMMIT=$SHA"
+
+  # ---------------------------------------------------------------------------
+  # kernel：四变体矩阵。每个 job 独立 checkout、独立集成、独立编译、独立打包。
+  # fail-fast: false —— 一个变体编不过不影响其余产物的可交付性；
+  # 但编不过的变体必须自己 FAIL 并写明原因，不允许降断言让它变绿。
+  # ---------------------------------------------------------------------------
+  kernel:
+    name: 编译 ${{ matrix.variant }}
+    needs: prepare
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(needs.prepare.outputs.variants) }}
+    env:
+      VARIANT: ${{ matrix.variant }}
+      AK3_MASTER_COMMIT: ${{ needs.prepare.outputs.ak3_master_commit }}
+    steps:
+      - name: 获取源码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 计算构件名
+        id: names
+        run: |
+          set -euo pipefail
+          SHORT_SHA=$(git rev-parse --short=8 HEAD)
+          test -n "$SHORT_SHA"
+          DATE=$(date -u +%Y%m%d)
+          # 命名契约：Image-<variant>-<short_sha> / AnyKernel3-<variant>-<short_sha>
+          #           / meizu21-M2461-<variant>-<short_sha>-AnyKernel3.zip
+          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          echo "date=$DATE" >> "$GITHUB_OUTPUT"
+          echo "image_artifact=Image-${VARIANT}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "ak3_artifact=AnyKernel3-${VARIANT}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "zip_name=meizu21-M2461-${VARIANT}-${SHORT_SHA}-AnyKernel3.zip" >> "$GITHUB_OUTPUT"
+          echo "名称: variant=${VARIANT} short_sha=${SHORT_SHA} date=${DATE}"
 
       - name: 安装宿主依赖
         run: |
@@ -135,20 +249,106 @@ jobs:
           test -x build-tools/clang-${CLANG_VER}/bin/ld.lld
           test -x build-tools/clang-${CLANG_VER}/bin/llvm-ar
 
+      # -----------------------------------------------------------------------
+      # AK3 母版：按不可变 commit 缓存。命中后仍要 rev-parse 校验内容；
+      # 校验不过就当未命中，绝不"用一个内容不明的缓存冒充母版"。
+      # -----------------------------------------------------------------------
+      - name: 缓存 AnyKernel3 母版
+        id: ak3-cache
+        uses: actions/cache@v4
+        with:
+          path: ak3-master
+          key: ak3-${{ env.AK3_BRANCH }}-${{ needs.prepare.outputs.ak3_master_commit }}
+
+      - name: 准备 AnyKernel3 母版
+        run: |
+          set -euo pipefail
+          chmod +x .github/scripts/gh-retry.sh
+          WANT="${{ needs.prepare.outputs.ak3_master_commit }}"
+          test -n "$WANT" || { echo "::error::未拿到 AK3 母版 commit（prepare 输出为空）"; exit 1; }
+          echo "期望母版 commit: $WANT"
+
+          have=""
+          if [ -d ak3-master/.git ]; then
+            have=$(git -C ak3-master rev-parse HEAD 2>/dev/null || true)
+          fi
+          if [ "$have" = "$WANT" ]; then
+            echo "缓存命中且内容一致：$have"
+            exit 0
+          fi
+
+          if [ -n "$have" ]; then
+            echo "缓存存在但指向 $have（期望 $WANT），丢弃重建"
+          elif [ -d ak3-master ]; then
+            echo "缓存目录存在但无 .git（可能是解压残留），丢弃重建"
+          fi
+          rm -rf ak3-master
+
+          # 未命中：clone 到该 commit 再存。GIT_DEPTH=full 保证能 checkout 到任意 sha。
+          export GIT_DEPTH=full
+          ./.github/scripts/gh-retry.sh git "$PWD/ak3-master" "$AK3_REPO" -b "$AK3_BRANCH"
+          git -C ak3-master checkout --quiet --detach "$WANT" \
+            || git -C ak3-master fetch --depth 1 origin "$WANT" \
+            || { echo "::error::AK3 母版中检不出 $WANT"; exit 1; }
+          git -C ak3-master checkout --quiet --detach "$WANT"
+
+          got=$(git -C ak3-master rev-parse HEAD)
+          if [ "$got" != "$WANT" ]; then
+            echo "::error::AK3 母版校验失败：期望 $WANT，实际 $got（拒绝污染缓存）"
+            exit 1
+          fi
+          echo "已就绪：$AK3_REPO@$got"
+
+      # -----------------------------------------------------------------------
+      # 集成：stock 直接跳过；其余调用 ksu-integrate.sh。
+      # 输出被 tee 到 ci-out/logs 与 $GITHUB_ENV，供后续步骤与产物复算。
+      # -----------------------------------------------------------------------
+      - name: 集成 KSU（${{ matrix.variant }}）
+        if: ${{ matrix.variant != 'stock' }}
+        run: |
+          set -euo pipefail
+          chmod +x scripts/*.sh
+          mkdir -p ci-out/logs
+          case "$VARIANT" in
+            sukisu) REPO="$KSU_REPO_SUKISU"; SHA="$KSU_SHA_SUKISU" ;;
+            bakasu) REPO="$KSU_REPO_BAKASU"; SHA="$KSU_SHA_BAKASU" ;;
+            finasu) REPO="$KSU_REPO_FINASU"; SHA="$KSU_SHA_FINASU" ;;
+          esac
+          test -n "$REPO" || { echo "::error::未知变体 $VARIANT"; exit 1; }
+          echo "上游: $REPO @ $SHA"
+
+          set -o pipefail
+          ./scripts/ksu-integrate.sh \
+              --variant "$VARIANT" \
+              --kernel-src "$PWD/kernel/src" \
+              --work "$PWD/ksu-work" \
+              --commit "$SHA" \
+            2>&1 | tee "ci-out/logs/ksu-integrate-${VARIANT}.log"
+
+          # 最后一行是结构化自述，回填给后续步骤（命名一致性校验的输入之一）
+          LINE=$(grep -E '^KSU_INTEGRATE ' "ci-out/logs/ksu-integrate-${VARIANT}.log" | tail -n1)
+          test -n "$LINE" || { echo "::error::ksu-integrate.sh 未输出 KSU_INTEGRATE 行"; exit 1; }
+          echo "自述行: $LINE"
+          echo "$LINE" | grep -q "variant=${VARIANT} " \
+            || { echo "::error::自述行的 variant 与矩阵不一致: $LINE"; exit 1; }
+          echo "KSU_REPO_EFFECTIVE=$(printf '%s' "$LINE" | sed -n 's/.*repo=\([^ ]*\).*/\1/p')" >> "$GITHUB_ENV"
+          echo "KSU_COMMIT_EFFECTIVE=$(printf '%s' "$LINE" | sed -n 's/.*commit=\([^ ]*\).*/\1/p')" >> "$GITHUB_ENV"
+
       - name: 配置并编译内核
         run: |
+          set -euo pipefail
           export PATH=$PWD/build-tools/clang-${CLANG_VER}/bin:$PATH
           export ARCH=arm64 LLVM=1 LLVM_IAS=1
           export LC_ALL=C TZ=UTC
-          CROSS_COMPILE=aarch64-linux-gnu-
 
           echo "== clang =="
           clang --version | head -1
+
           echo "== defconfig =="
           make -C kernel/src O=$PWD/out ARCH=arm64 LLVM=1 LLVM_IAS=1 "${DEFCONFIG}"
 
           echo "== 关键配置校验 =="
-          grep -E 'CONFIG_MODULE_SIG=|CONFIG_DEBUG_INFO_BTF=|CONFIG_MODVERSIONS=|CONFIG_KALLSYMS_ALL=' \
+          grep -E 'CONFIG_MODULE_SIG=|CONFIG_DEBUG_INFO_BTF=|CONFIG_MODVERSIONS=|CONFIG_KALLSYMS_ALL=|CONFIG_KSU=' \
             out/.config || true
           # 构建机上不存在 certs/stock_gki_pub.pem 以外的签名私钥配置时，
           # 内核会即时生成 signing_key.pem 给外部模块签名，不影响 GKI 导出。
@@ -169,13 +369,20 @@ jobs:
           grep -E '^CONFIG_LOCALVERSION' out/.config || echo "CONFIG_LOCALVERSION 未设置（与原厂一致地不带 -dirty 后缀）"
           grep -E '^CONFIG_MODVER|^CONFIG_MODULE_SIG' out/.config || true
 
+      # -----------------------------------------------------------------------
+      # 产物自检：无条件执行（不带 if:），断言对象是 out/.config 与实际生成物。
+      # 不因为"job 绿了"就默认 SU 生效——这是"job 绿但 Image 里没 SU"的唯一防线。
+      # stock 变体只跳过与 KSU 相关的那几条。
+      # -----------------------------------------------------------------------
       - name: 产物自检
         run: |
-          set -e
+          set -euo pipefail
+          mkdir -p ci-out/logs
           test -s out/arch/arm64/boot/Image
           test -s out/vmlinux
           file out/arch/arm64/boot/Image || true
-          # Image 必须是 ARM64 可执行文件（magic 0x644d5241 在头 64 字节内）
+
+          echo "== Image 头部 magic 校验 =="
           python3 - <<'PY'
           data = open('out/arch/arm64/boot/Image', 'rb').read(64)
           magic = int.from_bytes(data[0x38:0x3c], 'little')
@@ -183,6 +390,96 @@ jobs:
           assert magic == 0x644d5241, 'Image 头部不是 ARM64 内核镜像 magic（0x644d5241）'
           print('Image 头部校验通过')
           PY
+
+          echo "== 版本串（vermagic 关联） =="
+          strings out/arch/arm64/boot/Image | grep -m1 '^Linux version' || true
+
+          # ---- 公共内核配置断言（四变体全部适用） ----
+          assert_config() {
+            name=$1
+            expected=$2
+            actual=$(grep -E "^${name}=" out/.config || true)
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::配置断言失败 $name：期望 '$expected'，实际 '${actual:-<未出现>}'"
+              echo "  --- out/.config 中所有 ${name} 行 ---"
+              grep -nE "${name}" out/.config || echo "  <零命中>"
+              exit 1
+            fi
+            echo "  OK $name = ${actual#*=}"
+          }
+          assert_config CONFIG_KALLSYMS_ALL CONFIG_KALLSYMS_ALL=y
+          assert_config CONFIG_KPROBES CONFIG_KPROBES=y
+          assert_config CONFIG_EXT4_FS CONFIG_EXT4_FS=y
+
+          # ---- KSU 断言（stock 跳过） ----
+          if [ "$VARIANT" != "stock" ]; then
+            assert_config CONFIG_KSU CONFIG_KSU=y
+            # =m 会被 obj-$(CONFIG_KSU) 编成模块而不是内建，Image 里就没有 SU。
+            if grep -qE '^CONFIG_KSU=m$' out/.config; then
+              echo "::error::CONFIG_KSU=m：KernelSU 被编成模块而非内建，Image 中不会有 SU"
+              exit 1
+            fi
+            # 注意：find 未命中时仍然返回 0，所以不能写成 `if ! KOBJ=$(find ...)`——
+            # 那样失败分支永远不进入，报错会退化成误导性的「kernelsu.o 为空」。
+            KOBJ=$(find out -path '*/drivers/kernelsu/kernelsu.o' -print -quit)
+            if [ -z "$KOBJ" ]; then
+              echo "::error::找不到 out/**/drivers/kernelsu/kernelsu.o"
+              echo "  --- out/drivers 下与 ksu 相关的内容 ---"
+              find out/drivers -maxdepth 3 \( -name '*ksu*' -o -name 'kernelsu*' \) -print 2>/dev/null || true
+              exit 1
+            fi
+            echo "  OK kernelsu.o = $KOBJ"
+            test -s "$KOBJ" || { echo "::error::kernelsu.o 为空：$KOBJ"; exit 1; }
+
+            # 变体专属：hooking 后端必须是我们显式选定的那个
+            case "$VARIANT" in
+              bakasu)
+                assert_config CONFIG_KSU_TRACEPOINT_HOOK CONFIG_KSU_TRACEPOINT_HOOK=y
+                if grep -qE '^CONFIG_KSU_MANUAL_HOOK=y$' out/.config; then
+                  echo "::error::CONFIG_KSU_MANUAL_HOOK=y：与显式选择冲突"
+                  exit 1
+                fi
+                ;;
+              finasu)
+                assert_config CONFIG_KSU_HOOK_TRACEPOINT CONFIG_KSU_HOOK_TRACEPOINT=y
+                if grep -qE '^CONFIG_KSU_HOOK_SUSFS_INLINE=y$' out/.config; then
+                  echo "::error::CONFIG_KSU_HOOK_SUSFS_INLINE=y：内核树无 SUSFS，该后端不可用"
+                  exit 1
+                fi
+                ;;
+            esac
+
+            # FinaSU 必须真的注入了第二信任槽，否则管理器显示「未安装」
+            if [ "$VARIANT" = "finasu" ]; then
+              grep -q '^KSU_EXPECTED_SIZE2 := ' ksu-work/finasu/KernelSU/kernel/Kbuild \
+                || { echo "::error::FinaSU Kbuild 缺 KSU_EXPECTED_SIZE2"; exit 1; }
+              grep -q '^KSU_SECOND_SIGNATURE_RELEASE := 1' ksu-work/finasu/KernelSU/kernel/Kbuild \
+                || { echo "::error::FinaSU Kbuild 缺 KSU_SECOND_SIGNATURE_RELEASE := 1"; exit 1; }
+              echo "  OK FinaSU 第二信任槽已注入"
+            fi
+          else
+            # stock 必须是"没有 SU"，否则说明集成被漏跑进了基线
+            if grep -qE '^CONFIG_KSU=' out/.config; then
+              echo "::error::stock 变体的 .config 中出现 CONFIG_KSU：基线被污染"
+              grep -nE '^CONFIG_KSU=' out/.config
+              exit 1
+            fi
+            echo "  OK stock：.config 中无 CONFIG_KSU"
+          fi
+
+          # 记录断言结果，供 t19 交叉校验时复算。
+          # 注意要同时抓 "=y" 与 "# ... is not set" 两种形态，否则 stock 的
+          # 「没有 KSU」这一事实在日志里会表现为"零命中"，与"没记录"无法区分。
+          {
+            echo "variant=${VARIANT}"
+            echo "image_sha256=$(sha256sum out/arch/arm64/boot/Image | cut -d' ' -f1)"
+            echo "image_bytes=$(stat -c %s out/arch/arm64/boot/Image)"
+            grep -E '^(CONFIG_(KSU|KALLSYMS_ALL|KPROBES|EXT4_FS|KSU_[A-Z0-9_]+)=|# CONFIG_(KSU|KSU_[A-Z0-9_]+|KALLSYMS_ALL|KPROBES|EXT4_FS) is not set)' out/.config || true
+            if ! grep -qE '^(CONFIG_KSU=|# CONFIG_KSU is not set)' out/.config; then
+              echo "CONFIG_KSU=<absent>"
+            fi
+          } > "ci-out/logs/config-assert-${VARIANT}.txt"
+
           sha256sum out/arch/arm64/boot/Image out/vmlinux out/System.map > out/SHA256SUMS-core
           cat out/SHA256SUMS-core
 
@@ -203,22 +500,43 @@ jobs:
       - name: 打包 AnyKernel3
         env:
           SHORT_SHA: ${{ steps.names.outputs.short_sha }}
+          ZIP_NAME: ${{ steps.names.outputs.zip_name }}
         run: |
+          set -euo pipefail
           chmod +x .github/scripts/*.sh scripts/*.sh
-          # 记录打包完整日志，供 ci-artifacts 上传（失败时也能诊断）
           mkdir -p ci-out/logs
+          # 复用已缓存的母版，不再联网（矩阵 job 各自持有一份 ak3-master）
+          export AK3_LOCAL="$PWD/ak3-master"
+          test -d "$AK3_LOCAL" || { echo "::error::AK3 母版目录缺失：$AK3_LOCAL"; exit 1; }
+
           set -o pipefail
           ./scripts/package-kernel.sh \
             out/arch/arm64/boot/Image \
             "$PWD/dist" \
-            "meizu21-M2461-${SHORT_SHA}-AnyKernel3.zip" \
-            2>&1 | tee ci-out/logs/package-kernel.log
-          unzip -l "dist/meizu21-M2461-${SHORT_SHA}-AnyKernel3.zip" | head -30
+            "$ZIP_NAME" \
+            2>&1 | tee ci-out/logs/package-kernel-${VARIANT}.log
+
+          unzip -l "dist/${ZIP_NAME}" | head -30
+
+          # 命名一致性：构件名、zip 名、.build-info 的 variant 三处必须逐字一致
+          echo "== 命名一致性自查 =="
+          echo "artifact      : Image-${VARIANT}-${SHORT_SHA}"
+          echo "ak3 artifact  : AnyKernel3-${VARIANT}-${SHORT_SHA}"
+          echo "inner zip     : ${ZIP_NAME}"
+          unzip -p "dist/${ZIP_NAME}" .build-info | tee ci-out/logs/build-info-${VARIANT}.txt
+          BI_VARIANT=$(sed -n 's/^variant=//p' ci-out/logs/build-info-${VARIANT}.txt | head -n1)
+          test "$BI_VARIANT" = "$VARIANT" \
+            || { echo "::error::.build-info 的 variant='$BI_VARIANT' 与矩阵 '$VARIANT' 不一致"; exit 1; }
+          case "$ZIP_NAME" in
+            "meizu21-M2461-${VARIANT}-${SHORT_SHA}-AnyKernel3.zip") ;;
+            *) echo "::error::zip 名 '$ZIP_NAME' 不符合命名契约"; exit 1 ;;
+          esac
+          echo "  OK 三处命名一致：$VARIANT"
 
       - name: 上传 AK3 构件
         uses: actions/upload-artifact@v4
         with:
-          name: AnyKernel3-${{ steps.names.outputs.short_sha }}
+          name: ${{ steps.names.outputs.ak3_artifact }}
           path: dist/*.zip
           if-no-files-found: error
           retention-days: 14
@@ -235,6 +553,7 @@ jobs:
             - defconfig: `m2461_defconfig`
             - 工具链: Android Clang/LLVM ${{ env.CLANG_VER }}
             - 提交: `${{ github.sha }}`
+            - 变体: `stock` / `sukisu` / `bakasu` / `finasu`
 
             `*-AnyKernel3.zip` 仅替换 boot 分区中的内核 Image，保留原厂 ramdisk 与 dtb。
             刷机前请自行备份 boot 分区。
@@ -244,10 +563,11 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: kernel-build-logs-${{ steps.names.outputs.short_sha }}
+          name: kernel-build-logs-${{ matrix.variant }}-${{ needs.prepare.outputs.short_sha }}
           path: |
             out/.config
             out/include/config/auto.conf
+            ci-out/logs/**
           if-no-files-found: ignore
           retention-days: 7
 
@@ -257,15 +577,18 @@ jobs:
         run: |
           mkdir -p ci-out/logs
           # 产物（跳过 vmlinux，未压缩 ~500MB 会超 GitHub 100MB 单文件限制；Image 才是刷机产物）
-          cp -f out/arch/arm64/boot/Image ci-out/ 2>/dev/null || true
-          cp -f out/System.map out/Module.symvers ci-out/ 2>/dev/null || true
-          cp -f out/.config ci-out/ 2>/dev/null || true
-          cp -f out/SHA256SUMS-core ci-out/ 2>/dev/null || true
+          cp -f out/arch/arm64/boot/Image "ci-out/Image-${VARIANT}" 2>/dev/null || true
+          cp -f out/System.map "ci-out/System.map-${VARIANT}" 2>/dev/null || true
+          cp -f out/Module.symvers "ci-out/Module.symvers-${VARIANT}" 2>/dev/null || true
+          cp -f out/.config "ci-out/.config-${VARIANT}" 2>/dev/null || true
+          cp -f out/SHA256SUMS-core "ci-out/SHA256SUMS-core-${VARIANT}" 2>/dev/null || true
           cp -f dist/*.zip ci-out/ 2>/dev/null || true
           cp -f dist/*.zip.sha256 ci-out/ 2>/dev/null || true
           # 日志
           if [ -f out/.config ]; then
-            { echo "== defconfig 关键项 =="; grep -E 'CONFIG_(MODULE_SIG|MODVERSIONS|DEBUG_INFO_BTF|KALLSYMS|LOCALVERSION)=' out/.config; } > ci-out/logs/config-summary.txt 2>/dev/null || true
+            { echo "== variant =="; echo "$VARIANT"; echo "== defconfig 关键项 =="; \
+              grep -E 'CONFIG_(MODULE_SIG|MODVERSIONS|DEBUG_INFO_BTF|KALLSYMS|LOCALVERSION|KSU)' out/.config; } \
+              > "ci-out/logs/config-summary-${VARIANT}.txt" 2>/dev/null || true
           fi
           ls -la ci-out/ ci-out/logs/ 2>/dev/null || true
 
@@ -274,6 +597,22 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           chmod +x .github/scripts/ci-publish.sh
+          # ci-publish.sh 会在 <workflow>/<run-id>-<status>/STATUS.txt 里写本 job 的
+          # conclusion。四个矩阵 job 若共用一个 workflow 名，STATUS.txt 会被后到者
+          # 覆盖，读到的 conclusion 就不再对应任何具体变体（而且「谁最后写」取决于
+          # job 完成顺序，不可复现）。
+          # 因此沿用 03-dtb / 03-dtb-12.7 已有的多 job 命名先例：
+          #   stock  → 01-kernel        （保持既有路径不变，下游基线读取不受影响）
+          #   sukisu → 01-kernel-sukisu
+          #   bakasu → 01-kernel-bakasu
+          #   finasu → 01-kernel-finasu
+          if [ "$VARIANT" = "stock" ]; then
+            WF_NAME="01-kernel"
+          else
+            WF_NAME="01-kernel-${VARIANT}"
+          fi
+          echo "ci-artifacts 目标: $WF_NAME/${{ github.run_id }}-${{ job.status }}"
           .github/scripts/ci-publish.sh ci-out \
-            "01-kernel" "${{ github.run_id }}" "${{ job.status }}"
+            "$WF_NAME" "${{ github.run_id }}" "${{ job.status }}"
