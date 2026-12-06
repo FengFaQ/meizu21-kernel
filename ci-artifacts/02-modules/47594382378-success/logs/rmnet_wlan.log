@@ -1,0 +1,18 @@
+# module=rmnet_wlan kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_wlan rmnet_wlan.ko KBUILD_EXTRA_SYMBOLS=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/rmnet_core.symvers
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_wlan/rmnet_wlan_connection.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_wlan/rmnet_wlan_fragment.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_wlan/rmnet_wlan_genl.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_wlan/rmnet_wlan_main.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_wlan/rmnet_wlan_stats.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_wlan/rmnet_wlan.mod' is up to date.
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_wlan/rmnet_wlan.o
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_wlan/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_wlan/rmnet_wlan.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_wlan/rmnet_wlan.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/modules-src/rmnet_wlan/rmnet_wlan.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=4.0s rc=0

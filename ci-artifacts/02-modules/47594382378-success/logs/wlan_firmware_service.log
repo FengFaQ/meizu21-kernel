@@ -1,0 +1,16 @@
+# module=wlan_firmware_service kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss_utils wlan_firmware_service.ko WLAN_PLATFORM_ROOT=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform CONFIG_ARCH_PINEAPPLE=y
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss_utils/wlan_firmware_service_v01.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss_utils/device_management_service_v01.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss_utils/wlan_firmware_service.mod' is up to date.
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss_utils/ip_multimedia_subsystem_private_service_v01.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss_utils/wlan_firmware_service.o
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss_utils/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss_utils/wlan_firmware_service.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss_utils/wlan_firmware_service.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/wlan-platform/cnss_utils/wlan_firmware_service.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=2.7s rc=0
