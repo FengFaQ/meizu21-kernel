@@ -1,0 +1,17 @@
+[ksu-integrate.sh] 克隆 LyraVoid/FinaSU（branch master）→ /home/runner/work/meizu21-kernel/meizu21-kernel/ksu-work/finasu/KernelSU
+[gh-retry] git clone https://github.com/LyraVoid/FinaSU -> /home/runner/work/meizu21-kernel/meizu21-kernel/ksu-work/finasu/KernelSU
+Cloning into '/home/runner/work/meizu21-kernel/meizu21-kernel/ksu-work/finasu/KernelSU'...
+[ksu-integrate.sh] 已 pin 到 LyraVoid/FinaSU@0383600a527a0b37c07d64de2bc0419172d5b576
+[ksu-integrate.sh] 新建符号链接 /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src/drivers/kernelsu → ../../../ksu-work/finasu/KernelSU/kernel
+[ksu-integrate.sh] 已向 /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src/drivers/Makefile 追加：obj-$(CONFIG_KSU) += kernelsu/
+[ksu-integrate.sh] 已在 /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src/drivers/Kconfig 的 endmenu 之前插入 source "drivers/kernelsu/Kconfig"
+defconfig 托管块已写入：/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src/arch/arm64/configs/m2461_defconfig
+[ksu-integrate.sh] 已写入 defconfig 托管块（variant=finasu）→ /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src/arch/arm64/configs/m2461_defconfig
+[ksu-integrate.sh] 证书未给定，尝试从 FinaSU 最新 Release APK 动态提取
+[ksu-integrate.sh] 选定资产：FinaSU_v1.8.2_33244-release.apk（29354420 B，asset id 827623593）
+[ksu-integrate.sh] 证书提取成功：APK=FinaSU_v1.8.2_33244-release.apk bytes=29354420 size=0x02cc sha256=2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458
+KSU_CERT_ASSET=FinaSU_v1.8.2_33244-release.apk bytes=29354420 id=827623593 size=0x02cc sha256=2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458
+已注入证书到 /home/runner/work/meizu21-kernel/meizu21-kernel/ksu-work/finasu/KernelSU/kernel/Kbuild
+[ksu-integrate.sh] 已注入 FinaSU 第二信任槽：size=0x02cc sha256=2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458
+[ksu-integrate.sh] 集成完成：finasu @ 0383600a527a0b37c07d64de2bc0419172d5b576 → /home/runner/work/meizu21-kernel/meizu21-kernel/ksu-work/finasu/KernelSU/kernel
+KSU_INTEGRATE variant=finasu repo=LyraVoid/FinaSU commit=0383600a527a0b37c07d64de2bc0419172d5b576 dir=/home/runner/work/meizu21-kernel/meizu21-kernel/ksu-work/finasu/KernelSU/kernel cert_asset=FinaSU_v1.8.2_33244-release.apk cert_size2=0x02cc
