@@ -1,0 +1,20 @@
+# module=msm_mmrm kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/mmrm-driver/driver msm-mmrm.ko MMRM_ROOT=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/mmrm-driver module_scmversion= CONFIG_MSM_MMRM=y CONFIG_MSM_MMRM_VM=n KCFLAGS=-DCONFIG_MSM_MMRM=1
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/mmrm-driver/driver/src/msm_mmrm.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/mmrm-driver/driver/src/mmrm_internal.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/mmrm-driver/driver/src/mmrm_res_parse.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/mmrm-driver/driver/src/mmrm_debug.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/mmrm-driver/driver/src/mmrm_clk_rsrc_mgr_sw.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/mmrm-driver/driver/src/mmrm_clk_rsrc_mgr.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/mmrm-driver/driver/src/mmrm_icc_wa.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/mmrm-driver/driver/msm-mmrm.mod' is up to date.
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/mmrm-driver/driver/msm-mmrm.o
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/mmrm-driver/driver/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/mmrm-driver/driver/msm-mmrm.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/mmrm-driver/driver/msm-mmrm.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/mmrm-driver/driver/msm-mmrm.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=3.9s rc=0

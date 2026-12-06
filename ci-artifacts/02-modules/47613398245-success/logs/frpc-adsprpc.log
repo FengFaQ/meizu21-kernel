@@ -1,0 +1,20 @@
+# module=frpc-adsprpc kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/private-o/frpc-adsprpc ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/fastrpc-dsp frpc-adsprpc.ko DSP_ROOT=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/fastrpc-dsp module_scmversion= KCFLAGS=-DDSP_TRACE_INCLUDE_PATH=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/fastrpc-dsp/dsp
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/private-o/frpc-adsprpc'
+within KBUILD file KBUILD_EXTRA_SYMBOLS = 
+within KBUILD file CONFIG_ARCH_PINEAPPLE = y
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/fastrpc-dsp/dsp/adsprpc.o
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/fastrpc-dsp/dsp/adsprpc_rpmsg.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/fastrpc-dsp/frpc-adsprpc.mod' is up to date.
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/fastrpc-dsp/dsp/adsprpc_compat.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/fastrpc-dsp/frpc-adsprpc.o
+within KBUILD file KBUILD_EXTRA_SYMBOLS = 
+within KBUILD file CONFIG_ARCH_PINEAPPLE = y
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/fastrpc-dsp/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/fastrpc-dsp/frpc-adsprpc.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/fastrpc-dsp/frpc-adsprpc.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/fastrpc-dsp/frpc-adsprpc.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/private-o/frpc-adsprpc'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=6.0s rc=0
