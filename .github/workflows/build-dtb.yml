@@ -6,7 +6,7 @@ name: 03 · 设备树 / DTB 编译
 #               保留自 cold-build.sh 的**逐字节**基线（899,323 B / sha256 f5dd706d…b8d1），
 #               作为回归项：它证明 12.6 的 DTS 没有被任何改动波及。
 #
-#   dtb-12.7  — Flyme 12.7 运行时树 dt/12.7/m2461-flyme12.7-v2.dts。
+#   dtb_12_7  — Flyme 12.7 运行时树 dt/12.7/m2461-flyme12.7-v2.dts。
 #               该树由「12.7 vendor_boot FDT#2（Pineapple v2 基础树）+ dtbo #13
 #               （M2461 MP overlay）」按 fdtoverlay 语义重建，因此**不做逐字节比对**：
 #               dtc 版本差异会改变字符串表布局，字节数会漂移。改为结构断言

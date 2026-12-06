@@ -36,7 +36,7 @@
 
 本机没有 gcc/dtc/make（也没有 WSL），DTB **只能由 CI 编译**：
 
-- 工作流：`.github/workflows/build-dtb.yml` 的 `dtb-12.7` job
+- 工作流：`.github/workflows/build-dtb.yml` 的 `dtb_12_7` job（GitHub 的 job id 不允许含点号）
 - 校验脚本：`check-runtime-dtb.py`（结构）+ `verify-artifacts.py`（字节）
 - 产物落在 `ci-artifacts` 分支的 `ci-artifacts/03-dtb-12.7/<run-id>-<conclusion>/`
 

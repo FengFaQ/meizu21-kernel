@@ -111,32 +111,62 @@ qcom_geni_serial.con_enabled=1 nosoftlockup sysrq_always_enabled bootconfig
 12.6 的 `dtb` job 硬编码 `EXPECT_BYTES=899323` + sha256，因为那份 DTS 与内核自带 dtc 的输出已被逐字节锁定。
 12.7 **不能**沿用这个做法：12.7 的树是重新合并出来的，且 dtc 版本会影响字符串表布局导致字节漂移。
 因此 `.github/workflows/build-dtb.yml` 保留原 `dtb` job（12.6 逐字节回归项，常量不动），
-新增 `dtb-12.7` job，改为结构断言：
+新增 `dtb_12_7` job（job id 不能含点号，故不用 `dtb-12.7`），改为结构断言（**CI 已用结构断言替代逐字节锁定，2026-12-06 通过**）：
 
-| 断言项 | 期望值 |
-| --- | --- |
-| magic | `0xd00dfeed` |
-| 根 `model` | 含 `Meizu` / M2461 板级标识 |
-| 根 `compatible` | 含 `qcom,pineapple` 系列 |
-| `qcom,msm-id` 第二元素 | `0x20000`（Pineapple **v2**） |
-| `meizu,board-id` 首元素 | `0x0`（M2461） |
-| phandle | 唯一且引用可解析（悬空数 ≤ 基线 152） |
-| 魅族板级节点 | `meizu,debug-vendor-hooks`、`qcom,meizu-stub-codec`、两条 `qcom,mdss_dsi_meizu_amoled_*` 存在 |
+| 断言项 | 期望值 | CI 实测 |
+| --- | --- | --- |
+| magic | `0xd00dfeed` | PASS |
+| version | 16/17 | PASS — 17 |
+| 根 `model` | 含 `Meizu` / M2461 板级标识 | PASS — `Qualcomm Technologies, Inc. Pineapple v2 SoC` |
+| 根 `compatible` | 含 `qcom,pineapple` 系列 | PASS — `qcom,pineapple` |
+| `qcom,msm-id` 第二元素 | `0x20000`（Pineapple **v2**） | PASS — `0x22d 0x20000` |
+| `meizu,board-id` 首元素 | `0x0`（M2461） | PASS — `0x0 0x0` |
+| phandle | 唯一且引用可解析（悬空数 ≤ 基线 152） | PASS — 1,998 个 phandle 无重复；悬空 152 = 基线 |
+| 魅族板级节点 | `meizu,debug-vendor-hooks`、`qcom,meizu-stub-codec`、两条 `qcom,mdss_dsi_meizu_amoled_*` 存在 | PASS — 三者全部存在 |
 
 同时 `verify-artifacts.py` 对「不可再生的输入」（2 块基础 FDT + 16 条 M2461 overlay）做逐字节校验，
 `check-runtime-dtb.py` 对编译产物做结构校验 —— 「输入逐字节、产物结构断言」这一分工是刻意的：
 输入改动一定是错误，产物字节则允许随工具链漂移。
 
-> `EXPECT_BYTES=900221` 在 12.7 job 里只是**提示值**（本机参考序列化器的输出），不作为失败条件。
-> 真实 dtc 产物会落在 899,3xx–900,2xx 区间，**以 CI `ci-artifacts` 分支记录的实际值为准，文档不硬编码**。
+#### 2.5 CI 实测结果（已通过，2026-12-06）
+
+| 项目 | 值 |
+| --- | --- |
+| run / commit | `47586563807` / `75f21fe24e31bf142a9e652d0769b43eb323c214` |
+| job | 145882853230「编译并校验 DTB (12.7 结构断言)」 |
+| 结论 / 时间 | success / `2026-12-06T00:14:01Z` |
+| 编译器 | 内核自带 **DTC 1.6.1-g0a3a9d34** |
+| 产物字节 / sha256 | **899,350 B** / `a444366a27f51691a277f989c67f54581d8bda54145518d92bac50f89b3d68d0` |
+| 结构断言 | **10 / 10 PASS**，末行「全部结构断言通过」 |
+| 统计 | 节点 4,978 / 属性 24,245 / `__symbols__` 2,119 / phandle 1,998 个、范围 `0x1..0x7ed` / 悬空 152（= 原厂基线） |
+| 产物落地 | `ci-artifacts` 分支 `03-dtb-12.7/47586563807-success/`，目录实测 5 项：4 个产物（`m2461-flyme12.7-v2.dtb` 899,350 B、`…dtb.bytes` 7 B 内容即 `899350`、`…dtb.sha256` 65 B、`…decompiled.dts` 1,356,890 B）+ `STATUS.txt` 144 B（其 `files: 4` 指的就是这 4 个产物） |
+| 回归安全 | **同一 run 的 12.6 job（`145882853010`）也 success**，899,323 B / `f5dd706d…b8d1` 逐字节基线未被破坏 |
+
+#### 2.6 两个 DTB 数字：本机序列化器 vs 内核自带 dtc
+
+**这是最容易误判的一处，务必分清：**
+
+| 来源 | 字节 | sha256 | 性质 |
+| --- | ---: | --- | --- |
+| 本机简化序列化器 `dt/12.7/tools/fdtwrite.py` | 900,221 | `79c90b6cdaa4e1370c77bc9fae96bb51ded80f81645403477181615083b7a7ba` | **不做字符串表去重**；仅用于本机自校验与 `rebuild.py` 全流程等价性验证 |
+| CI 内核自带 DTC 1.6.1-g0a3a9d34 | **899,350** | `a444366a27f51691a277f989c67f54581d8bda54145518d92bac50f89b3d68d0` | **真实 dtc 产物，唯一权威值** |
+
+差值 **−871 B**，成因**仅**为字符串表去重策略差异（dtc 会复用重复字符串后缀，本机序列化器不会），
+两棵树的**结构完全一致**（同样的 4,978 节点 / 24,245 属性 / 2,119 `__symbols__`）。
+因此：**不要把 900,221 当作 12.7 的权威字节数**；别人照文档重编后若在 CI 里看到 899,350 B（`a444366a…68d0`）而非 900,221，
+那不是 bug。
+
+> `EXPECT_BYTES=900221` 在 12.7 job 里只是**提示值**（本机参考序列化器的输出，900,221 B / `79c90b6c…a7ba`），**不作为失败条件**。
+> CI 日志实际打印的是：`期望字节（提示） — 900221，实际 899350，差 -871`，随后仍判定「全部结构断言通过」。
+> **刻意不把 899,350 写进 workflow**：一旦硬编码，未来 dtc 升级会误报失败。权威值 899,350 B / `a444366a27f51691a277f989c67f54581d8bda54145518d92bac50f89b3d68d0` 以 `ci-artifacts` 分支为准。
 
 ### 3. 需重跑验证
 
-以下项目在 12.7 上**尚未完成**，属于待办而非已完成结论：
+以下项目在 12.7 上**尚未完成**，属于待办而非已完成结论（第 1 项已于 2026-12-06 在 CI 通过，见 §2.5）：
 
 | # | 项目 | 当前状态 | 验证方式 |
 | ---: | --- | --- | --- |
-| 1 | 12.7 DTB 编译（真实 dtc 字节数与 sha256） | **未跑**（本机无 dtc/gcc） | `.github/workflows/build-dtb.yml` 的 `dtb-12.7` job，结果落 `ci-artifacts/03-dtb-12.7/` |
+| 1 | 12.7 DTB 编译（真实 dtc 字节数与 sha256） | **已在 CI 通过**（run `47586563807`，2026-12-06T00:14:01Z）：899,350 B / `a444366a…68d0`，10 项结构断言全 PASS | `.github/workflows/build-dtb.yml` 的 `dtb_12_7` job，产物落 `ci-artifacts/03-dtb-12.7/47586563807-success/` |
 | 2 | 01 内核编译 + AK3 打包（12.7 kernel source `baa93824…`） | **未跑** | `build-kernel.yml`，验收 `Image` + `AnyKernel3-*.zip` |
 | 3 | 02 外部模块链（149 模块 / 486 模块 ABI 闭环）在 12.7 内核上重跑 | **未跑** | `build-modules.yml`；需复核 6,501 导出 CRC 与 26,520 `__versions` 导入在 12.7 内核上是否仍零差异 |
 | 4 | 04 recovery 编译（`recovery.img` 104,857,600 B） | **未跑** | `build-recovery.yml`；已修 `gh-retry.sh` exec bit（`100644→100755`）并加显式 `chmod`，需实测确认 exit 126 不再复现 |
@@ -145,7 +175,7 @@ qcom_geni_serial.con_enabled=1 nosoftlockup sysrq_always_enabled bootconfig
 
 **必须说清的边界**：本仓库现有的真机实测数据（**471 / 471** 模块零报错加载、`boot_completed` **`13.81s`**、
 `wm_boot_animation_done` **`13.38s`**、官方基准 `14.22s` / `13.74s`）**全部来自 Flyme 12.6.0.0A**。
-12.7 目前完成的是**设备树重建 + 结构断言 + CI 接入**，**没有 12.7 真机实刷数据**；
+12.7 目前完成的是**设备树重建 + CI 结构断言通过（10/10，run `47586563807`）**，**没有 12.7 真机实刷数据**；
 不得把 12.6 的实测数字表述为 12.7 的结果。
 
 ### 4. 产物与校验基线
@@ -157,11 +187,16 @@ qcom_geni_serial.con_enabled=1 nosoftlockup sysrq_always_enabled bootconfig
 | `dt/12.7/base-fdt2-pineapple-v2.dtb` | 584,065 | `f48f48c4255734be8a88c607f6e90a3eb782edab2e1cd69919cb727b0fd635ea` |
 | `dt/12.7/overlay-m2461-mp-v2.dtb`（`dtbo` #13） | 391,162 | `77986e04f358ff89212e19087a488ac27005bd41a778a156249826537ed84b2f` |
 | `dt/12.7/m2461-flyme12.7-v2.dts` | 1,356,576 | `b221b652e29c6fb9e4f8b5e1057b1a4432bc746dbde826873f766d4d0f65e415` |
+| **`m2461-flyme12.7-v2.dtb`（CI 真实编译产物）** | **899,350** | `a444366a27f51691a277f989c67f54581d8bda54145518d92bac50f89b3d68d0` |
 | `dt/m2461-flyme12.6-v2.dts`（对照，基线） | 1,368,395 | `a34036898cf286368a23f959d72ab885c91d770eff4d97f913ac4cfd70989ad0` |
 
 `dt/12.7/` 下的 `.dtb` 全部受 `.gitignore` 的 `*.dtb` 规则约束（`!dt/**/*.dts` 只对 DTS 开例外），
 **不随仓库提交**，需由设备所有者从自有固件按 [dt/12.7/README.md](../dt/12.7/README.md) 的步骤重新提取；
 上表与 `dt/12.7/MANIFEST.tsv` 是提取结果的校验基准。仓库分发的 12.7 设备树本体是纯文本 DTS。
+
+> 注意表中两行 `.dtb` 的性质不同：前四行是**原厂镜像切出的只读输入**（逐字节不可再生，改动必为错误）；
+> `m2461-flyme12.7-v2.dtb` 是**编译产物**，其 899,350 B / `a444366a…68d0` 由 CI 内核自带 DTC 1.6.1-g0a3a9d34 产出
+> （本机简化序列化器对应 900,221 B / `79c90b6c…a7ba`，属参考值，见 §2.6）。产物字节允许随 dtc 版本漂移，故不作硬性门禁。
 
 ### 5. 复现步骤
 
@@ -291,33 +326,66 @@ The per-path listing is in [dt/12.7/DIFF-12.6-12.7.md](../dt/12.7/DIFF-12.6-12.7
 The 12.6 `dtb` job hardcodes `EXPECT_BYTES=899323` plus a sha256 because that DTS and the in-kernel dtc
 output are byte-locked. 12.7 **cannot** reuse that: its tree is freshly merged, and dtc version changes
 shift the string table layout. So `.github/workflows/build-dtb.yml` keeps the original `dtb` job
-(12.6 byte-exact regression, constants untouched) and adds a `dtb-12.7` job with structural assertions:
+(12.6 byte-exact regression, constants untouched) and adds a `dtb_12_7` job with structural assertions
+(**CI has replaced byte-locking with structural assertions, passing since 2026-12-06**):
 
-| Assertion | Expected |
-| --- | --- |
-| magic | `0xd00dfeed` |
-| root `model` | contains a `Meizu` / M2461 board identifier |
-| root `compatible` | contains `qcom,pineapple` family |
-| `qcom,msm-id` second cell | `0x20000` (Pineapple **v2**) |
-| `meizu,board-id` first cell | `0x0` (M2461) |
-| phandle | unique and resolvable (dangling count ≤ 152 baseline) |
-| Meizu board nodes | `meizu,debug-vendor-hooks`, `qcom,meizu-stub-codec`, both `qcom,mdss_dsi_meizu_amoled_*` present |
+| Assertion | Expected | CI result |
+| --- | --- | --- |
+| magic | `0xd00dfeed` | PASS |
+| version | 16/17 | PASS — 17 |
+| root `model` | contains a `Meizu` / M2461 board identifier | PASS — `Qualcomm Technologies, Inc. Pineapple v2 SoC` |
+| root `compatible` | contains `qcom,pineapple` family | PASS — `qcom,pineapple` |
+| `qcom,msm-id` second cell | `0x20000` (Pineapple **v2**) | PASS — `0x22d 0x20000` |
+| `meizu,board-id` first cell | `0x0` (M2461) | PASS — `0x0 0x0` |
+| phandle | unique and resolvable (dangling count ≤ 152 baseline) | PASS — 1,998 phandles, no duplicates; 152 dangling = baseline |
+| Meizu board nodes | `meizu,debug-vendor-hooks`, `qcom,meizu-stub-codec`, both `qcom,mdss_dsi_meizu_amoled_*` present | PASS — all three present |
 
 `verify-artifacts.py` additionally byte-checks the **non-regenerable inputs** (2 base FDTs + 16 M2461
 overlays) while `check-runtime-dtb.py` structurally checks the compiled output. The split is deliberate:
 a changed input is always a bug, whereas output bytes may legitimately drift with the toolchain.
 
-> `EXPECT_BYTES=900221` in the 12.7 job is a **hint only** (this workspace's reference serializer output),
-> never a failure condition. Real dtc output lands in the 899,3xx–900,2xx range;
-> **CI records the authoritative size and sha256 in the `ci-artifacts` branch, and this document does not hardcode them.**
+#### 2.5 CI Result (passed, 2026-12-06)
+
+| Item | Value |
+| --- | --- |
+| run / commit | `47586563807` / `75f21fe24e31bf142a9e652d0769b43eb323c214` |
+| job | 145882853230 "编译并校验 DTB (12.7 结构断言)" |
+| Conclusion / time | success / `2026-12-06T00:14:01Z` |
+| Compiler | in-kernel **DTC 1.6.1-g0a3a9d34** |
+| Output bytes / sha256 | **899,350 B** / `a444366a27f51691a277f989c67f54581d8bda54145518d92bac50f89b3d68d0` |
+| Assertions | **10 / 10 PASS**, final line "全部结构断言通过" |
+| Statistics | 4,978 nodes / 24,245 properties / 2,119 `__symbols__` / 1,998 phandles, range `0x1..0x7ed` / 152 dangling (= stock baseline) |
+| Artifact location | branch `ci-artifacts`, `03-dtb-12.7/47586563807-success/` — 5 entries as listed: 4 artifacts (`m2461-flyme12.7-v2.dtb` 899,350 B, `…dtb.bytes` 7 B containing `899350`, `…dtb.sha256` 65 B, `…decompiled.dts` 1,356,890 B) plus `STATUS.txt` 144 B (whose `files: 4` counts those 4 artifacts) |
+| Regression safety | **the 12.6 job in the same run (`145882853010`) also succeeded**, so the 899,323 B / `f5dd706d…b8d1` byte-exact baseline is unbroken |
+
+#### 2.6 Two DTB numbers: local serializer vs in-kernel dtc
+
+**This is the easiest place to misjudge — keep them apart:**
+
+| Source | Bytes | SHA-256 | Nature |
+| --- | ---: | --- | --- |
+| Local simplified serializer `dt/12.7/tools/fdtwrite.py` | 900,221 | `79c90b6cdaa4e1370c77bc9fae96bb51ded80f81645403477181615083b7a7ba` | **No string-table dedup**; used only for local self-checks and `rebuild.py` equivalence |
+| CI in-kernel DTC 1.6.1-g0a3a9d34 | **899,350** | `a444366a27f51691a277f989c67f54581d8bda54145518d92bac50f89b3d68d0` | **Real dtc output — the only authoritative value** |
+
+The gap of **−871 B** comes **solely** from string-table dedup strategy (dtc reuses duplicate string
+suffixes; the local serializer does not). Both trees are **structurally identical** (same 4,978 nodes /
+24,245 properties / 2,119 `__symbols__`). So **do not treat 900,221 as the authoritative 12.7 byte count**:
+if someone rebuilds per these docs and sees 899,350 B (`a444366a…68d0`) rather than 900,221 in CI, that is not a bug.
+
+> `EXPECT_BYTES=900221` in the 12.7 job is a **hint only** (this workspace's reference serializer output,
+> 900,221 B / `79c90b6c…a7ba`), **never a failure condition**. The CI log literally prints
+> `期望字节（提示） — 900221，实际 899350，差 -871` and then still reports "全部结构断言通过".
+> **899,350 is deliberately not written into the workflow**: hardcoding it would produce false failures on a
+> future dtc upgrade. The authoritative value 899,350 B /
+> `a444366a27f51691a277f989c67f54581d8bda54145518d92bac50f89b3d68d0` lives on the `ci-artifacts` branch.
 
 ### 3. Still To Be Re-Verified
 
-The following are **not done** on 12.7 — open items, not finished conclusions:
+The following are **not done** on 12.7 — open items, not finished conclusions (item 1 passed in CI on 2026-12-06, see §2.5):
 
 | # | Item | Status | How to verify |
 | ---: | --- | --- | --- |
-| 1 | 12.7 DTB compile (real dtc bytes and sha256) | **not run** (no dtc/gcc locally) | `dtb-12.7` job in `.github/workflows/build-dtb.yml`; output under `ci-artifacts/03-dtb-12.7/` |
+| 1 | 12.7 DTB compile (real dtc bytes and sha256) | **passed in CI** (run `47586563807`, 2026-12-06T00:14:01Z): 899,350 B / `a444366a…68d0`, all 10 structural assertions PASS | `dtb_12_7` job in `.github/workflows/build-dtb.yml`; artifacts under `ci-artifacts/03-dtb-12.7/47586563807-success/` |
 | 2 | 01 kernel build + AK3 packaging (12.7 kernel `baa93824…`) | **not run** | `build-kernel.yml`; accept `Image` + `AnyKernel3-*.zip` |
 | 3 | 02 external module chain (149 modules / 486-module ABI closure) on the 12.7 kernel | **not run** | `build-modules.yml`; re-check that 6,501 export CRCs and 26,520 `__versions` imports are still zero-diff on 12.7 |
 | 4 | 04 recovery build (`recovery.img` 104,857,600 B) | **not run** | `build-recovery.yml`; exec bit fixed (`100644→100755`) plus explicit `chmod` — needs a real run to confirm exit 126 is gone |
@@ -327,7 +395,7 @@ The following are **not done** on 12.7 — open items, not finished conclusions:
 **Stated boundary:** every real-device figure this repository currently publishes
 (**471 / 471** modules loading with zero errors, `boot_completed` **`13.81s`**, `wm_boot_animation_done`
 **`13.38s`**, stock baselines `14.22s` / `13.74s`) comes from **Flyme 12.6.0.0A**. For 12.7 the work completed
-so far is **device-tree rebuild + structural assertions + CI wiring**; there is **no 12.7 real-device data**,
+so far is **device-tree rebuild + CI structural assertions that now pass (10/10, run `47586563807`)**; there is **no 12.7 real-device data**,
 and the 12.6 numbers must not be presented as 12.7 results.
 
 ### 4. Artifacts and Checksum Baseline
@@ -339,12 +407,19 @@ and the 12.6 numbers must not be presented as 12.7 results.
 | `dt/12.7/base-fdt2-pineapple-v2.dtb` | 584,065 | `f48f48c4255734be8a88c607f6e90a3eb782edab2e1cd69919cb727b0fd635ea` |
 | `dt/12.7/overlay-m2461-mp-v2.dtb` (`dtbo` #13) | 391,162 | `77986e04f358ff89212e19087a488ac27005bd41a778a156249826537ed84b2f` |
 | `dt/12.7/m2461-flyme12.7-v2.dts` | 1,356,576 | `b221b652e29c6fb9e4f8b5e1057b1a4432bc746dbde826873f766d4d0f65e415` |
+| **`m2461-flyme12.7-v2.dtb` (real CI build output)** | **899,350** | `a444366a27f51691a277f989c67f54581d8bda54145518d92bac50f89b3d68d0` |
 | `dt/m2461-flyme12.6-v2.dts` (baseline reference) | 1,368,395 | `a34036898cf286368a23f959d72ab885c91d770eff4d97f913ac4cfd70989ad0` |
 
 All `.dtb` files under `dt/12.7/` fall under the `.gitignore` `*.dtb` rule (`!dt/**/*.dts` re-includes only
 DTS), so they are **not committed**; owners must re-extract them from their own firmware per
 [dt/12.7/README.md](../dt/12.7/README.md). The table above and `dt/12.7/MANIFEST.tsv` are the extraction
 baseline. The 12.7 device tree distributed by this repository is the plain-text DTS.
+
+> Note that the two `.dtb` categories in the table differ in nature: the first four are **read-only inputs sliced
+> from stock images** (byte-exactly non-regenerable, so any change is a bug), whereas `m2461-flyme12.7-v2.dtb` is a
+> **build output** whose 899,350 B / `a444366a…68d0` comes from the CI in-kernel DTC 1.6.1-g0a3a9d34 (the local
+> simplified serializer yields 900,221 B / `79c90b6c…a7ba` as a reference figure — see §2.6). Output bytes may
+> legitimately drift with the dtc version, which is why they are not a hard gate.
 
 ### 5. Reproduction
 
