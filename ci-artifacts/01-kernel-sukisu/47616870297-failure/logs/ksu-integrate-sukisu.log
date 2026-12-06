@@ -1,0 +1,10 @@
+[ksu-integrate.sh] 克隆 SukiSU-Nova/SukiSU-Nova（branch main）→ /home/runner/work/meizu21-kernel/meizu21-kernel/ksu-work/sukisu/KernelSU
+[gh-retry] git clone https://github.com/SukiSU-Nova/SukiSU-Nova -> /home/runner/work/meizu21-kernel/meizu21-kernel/ksu-work/sukisu/KernelSU
+Cloning into '/home/runner/work/meizu21-kernel/meizu21-kernel/ksu-work/sukisu/KernelSU'...
+[ksu-integrate.sh] 已 pin 到 SukiSU-Nova/SukiSU-Nova@1439545f12bffe0263690ba862139b70ee5f20cf
+[ksu-integrate.sh] 新建符号链接 /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src/drivers/kernelsu → ../../../ksu-work/sukisu/KernelSU/kernel
+[ksu-integrate.sh] 已向 /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src/drivers/Makefile 追加：obj-$(CONFIG_KSU) += kernelsu/
+[ksu-integrate.sh] 已在 /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src/drivers/Kconfig 的 endmenu 之前插入 source "drivers/kernelsu/Kconfig"
+[ksu-integrate.sh][error] 上游 Kconfig 中没有 config KALLSYMS_ALL（SukiSU-Nova/SukiSU-Nova@1439545f12bffe0263690ba862139b70ee5f20cf）
+  诊断：grep -nE '^[[:space:]]*config[[:space:]]+KALLSYMS_ALL' /home/runner/work/meizu21-kernel/meizu21-kernel/ksu-work/sukisu/KernelSU/kernel/Kconfig → 无命中
+  处置：上游可能改名/删除该符号；不要静默跳过，需人工确认本变体的配置行。
