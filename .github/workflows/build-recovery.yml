@@ -29,6 +29,10 @@ on:
         description: '上游预编译 blobs 来源设备树 ref'
         type: string
         default: 'twrp-16'
+      target_release:
+        description: 'lunch 的 release 段（留空则自动探测）'
+        type: string
+        default: ''
   # push 触发：改动本工作流或构建脚本（如 gh-retry.sh）时自动重跑，
   # 便于在无需手动 dispatch 的情况下验证修复（recovery 编译量大，默认不随每次 push 触发）。
   push:
@@ -171,14 +175,131 @@ jobs:
                 "$DST/recovery/root/system/bin/busybox" 2>/dev/null || true
 
       - name: 构建 recoveryimage
+        env:
+          # 允许手动 dispatch 时指定 release 段；留空则走下面的自动探测。
+          TARGET_RELEASE: ${{ inputs.target_release }}
         run: |
           set -e
           cd android-src
           export USE_CCACHE=1
           export CCACHE_DIR="$PWD/.ccache"
           export LC_ALL=C
+
+          # envsetup.sh 提供 lunch / mka / get_build_var / list_products 等函数，
+          # 必须在当前 shell source（后面所有探测与编译都依赖这些函数）。
           source build/envsetup.sh
-          lunch "${LUNCH_TARGET}-eng"
+
+          # ------------------------------------------------------------------
+          # lunch 组合自适应（替代原先的两段式 "${LUNCH_TARGET}-eng"）
+          #
+          # 失败证据（run 47583201696 第 10 步）：
+          #   Invalid lunch combo: twrp_m2461-eng
+          #   Valid combos must be of the form <product>-<release>-<variant>
+          #
+          # 根因（已核对 AERA 的 build/envsetup.sh:582-627 源码）：lunch() 用
+          # IFS="-" 把单参数切成 product/release/variant 三段，只要缺一段就落到
+          # "Invalid lunch combo" 分支 return 1。Android 13 起两段式
+          # <product>-<variant> 已被移除，必须给 release 段。
+          #
+          # release 名不能写死：它随 Android 版本换代（android-16.0.0_r1 的
+          # build/release/release_configs/ 是 ap2a/ap3a/ap4a/bp1a/bp2a，
+          # trunk_staging 只在部分主干分支存在）。因此这里按
+          # 「env 显式指定 → 已知候选 → 从源码树自动探测」的顺序逐个尝试。
+          # ------------------------------------------------------------------
+          # 先取出外部指定值再从环境里清掉：TARGET_RELEASE 是 Android build
+          # 系统自己的变量（lunch 结束时会 export 它），提前留在环境里会干扰
+          # _get_build_var_cached / COMMON_LUNCH_CHOICES 的探测，故只保留本地副本。
+          REQ_RELEASE="${TARGET_RELEASE:-}"
+          unset TARGET_RELEASE
+
+          RELEASES=()
+          if [ -n "$REQ_RELEASE" ]; then
+            RELEASES+=("$REQ_RELEASE")
+          fi
+          # 候选一 bp2a：来自 AERA 自身 lunch() 的缺省值（build/envsetup.sh:612
+          # 的 `release=bp2a`）与其官方 manifest README 的 `lunch twrp_dodge-bp2a-eng`；
+          # 候选二 trunk_staging：AOSP 主干分支的通用后备名。
+          for r in bp2a trunk_staging; do
+            if [ "$r" != "$REQ_RELEASE" ]; then
+              RELEASES+=("$r")
+            fi
+          done
+          # 候选三：build/release/release_configs/*.textproto（Android 13+ 的权威来源），
+          # 排除 eng/root/user/userdebug 这类构建变体名（它们不是 release）。
+          if [ -d build/release/release_configs ]; then
+            for f in build/release/release_configs/*.textproto; do
+              if [ ! -e "$f" ]; then continue; fi
+              r="$(basename "$f" .textproto)"
+              case "$r" in eng|root|user|userdebug) continue ;; esac
+              case " ${RELEASES[*]} " in *" $r "*) continue ;; esac
+              RELEASES+=("$r")
+            done
+          fi
+          # 候选四：build/release/release_config_map.mk 里的显式映射（旧版布局）。
+          if [ -f build/release/release_config_map.mk ]; then
+            for r in $(grep -oE '[A-Za-z_][A-Za-z0-9_]*:' build/release/release_config_map.mk 2>/dev/null | tr -d ':' | sort -u); do
+              case "$r" in eng|root|user|userdebug) continue ;; esac
+              case " ${RELEASES[*]} " in *" $r "*) continue ;; esac
+              RELEASES+=("$r")
+            done
+          fi
+
+          # 逐一尝试三段式组合；lunch 必须在当前 shell 执行（它要 export 环境）。
+          LUNCH_OK=0
+          LUNCH_USED=""
+          for r in "${RELEASES[@]}"; do
+            combo="${LUNCH_TARGET}-${r}-eng"
+            echo "尝试 lunch ${combo}"
+            set +e
+            lunch "$combo"
+            rc=$?
+            set -e
+            if [ "$rc" -eq 0 ]; then
+              LUNCH_OK=1
+              LUNCH_USED="$combo"
+              echo "lunch 成功：${combo}"
+              break
+            fi
+            echo "::warning::lunch ${combo} 失败（exit ${rc}），尝试下一个候选"
+          done
+
+          # 全部失败：把探测到的候选与源码树实况整段打印出来，便于下次一眼定位。
+          if [ "$LUNCH_OK" -ne 1 ]; then
+            echo "::group::lunch 组合探测结果（全部候选均失败）"
+            echo "LUNCH_TARGET=${LUNCH_TARGET}"
+            echo "REQ_RELEASE=${REQ_RELEASE:-<未指定>}"
+            echo
+            echo "== 已尝试的组合 =="
+            for r in "${RELEASES[@]}"; do echo "  ${LUNCH_TARGET}-${r}-eng"; done
+            echo
+            echo "== build/release/release_configs =="
+            ls -1 build/release/release_configs 2>/dev/null || echo "(目录不存在)"
+            echo
+            echo "== build/release/release_config_map.mk =="
+            if [ -f build/release/release_config_map.mk ]; then
+              cat build/release/release_config_map.mk
+            else
+              echo "(文件不存在)"
+            fi
+            echo
+            echo "== out/target/product =="
+            ls -1 out/target/product 2>/dev/null || echo "(空)"
+            echo
+            echo "== lunch --help =="
+            lunch --help 2>&1 | head -60 || true
+            echo
+            echo "== list_products（若存在）=="
+            if type list_products >/dev/null 2>&1; then
+              list_products 2>&1 | head -40 || true
+            else
+              echo "(无该函数)"
+            fi
+            echo "::endgroup::"
+            echo "::error::lunch 全部候选失败：${LUNCH_TARGET}-<release>-eng；可用 release 见上方 ::group:: 输出"
+            exit 1
+          fi
+          echo "最终 lunch 组合：${LUNCH_USED}"
+
           mka recoveryimage
           echo "== 产物 =="
           ls -l out/target/product/m2461/recovery.img || \
