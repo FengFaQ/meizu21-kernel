@@ -1,0 +1,10 @@
+== free -m ==
+               total        used        free      shared  buff/cache   available
+Mem:           15988         857         524          49       14606       14734
+Swap:           3071           1        3070
+== swapon --show ==
+NAME      TYPE SIZE USED PRIO
+/swapfile file   3G   1M   -2
+== df -h / ==
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root       146G  138G  7.3G  96% /
