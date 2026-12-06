@@ -1,0 +1,15 @@
+# module=smmu_proxy_dlkm kernel=/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src out=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out
+$ make -C /home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src O=/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j8 M=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel smmu_proxy_dlkm.ko SSG_MODULE_ROOT=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel CONFIG_QSEECOM=m CONFIG_QCOM_SMCINVOKE=m CONFIG_QTI_TZ_LOG=m CONFIG_CRYPTO_DEV_QCEDEV=m CONFIG_CRYPTO_DEV_QCRYPTO=m CONFIG_HDCP_QSEECOM=m CONFIG_HW_RANDOM_MSM_LEGACY=m CONFIG_QTI_SMMU_PROXY=m KBUILD_EXTRA_SYMBOLS=/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext/symvers/smcinvoke_dlkm.symvers
+make: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+make[1]: Entering directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smmu-proxy/qti-smmu-proxy-common.o
+make[2]: '/home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smmu_proxy_dlkm.mod' is up to date.
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smmu-proxy/qti-smmu-proxy-pvm.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smmu_proxy_dlkm.o
+  MODPOST /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/Module.symvers
+  CC [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smmu_proxy_dlkm.mod.o
+  LD [M]  /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smmu_proxy_dlkm.ko
+  BTF [M] /home/runner/work/meizu21-kernel/meizu21-kernel/build/ext-work/securemsm-kernel/smmu_proxy_dlkm.ko
+make[1]: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/build/kernel-out'
+make: Leaving directory '/home/runner/work/meizu21-kernel/meizu21-kernel/kernel/src'
+# elapsed=1.4s rc=0
