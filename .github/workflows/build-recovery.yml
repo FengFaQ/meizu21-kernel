@@ -174,6 +174,48 @@ jobs:
           ls -l "$DST/recovery/root/system/etc/twrp.flags" \
                 "$DST/recovery/root/system/bin/busybox" 2>/dev/null || true
 
+      # 托管 runner 内存不足防护。
+      #
+      # 失败证据（run 47586563549 第 10 步，47 分钟后失败）：GitHub 只给了一条
+      # check-run annotation——
+      #   The hosted runner lost communication with the server. Anything in your
+      #   workflow that terminates the runner process, starves it for CPU/Memory,
+      #   or blocks its network access can cause this error.
+      # 且 actions/jobs/<id>/logs 直接返回 BlobNotFound（日志 blob 已不存在），
+      # 说明不是编译报错、不是 lunch 失败，而是 runner 进程本身被内核 OOM killer
+      # 或资源耗尽杀掉，与服务器的连接随之中断。
+      #
+      # AOSP 构建的峰值内存来自 soong_build、lld 链接与 dex2oat 这类单进程大户，
+      # 并行度只是次要因素（ubuntu-22.04 托管 runner 只有 2 核 / 7 GB）。
+      # 于是这里补 8 GB swap，让峰值能溢到交换区而不是被内核 OOM killer 杀掉。
+      #
+      # 为什么是 8 GB 而不是更大：swap 文件与 out/ 目录共用同一块磁盘，
+      # recovery 构建的 out/ 本身可达数十 GB，swap 开太大会先把磁盘撑爆
+      # （那会变成另一种更难定位的失败）。8 GB 足够吸收峰值，且留足 out/ 空间。
+      - name: 配置 swap（缓解 runner 内存不足导致的失联）
+        run: |
+          set -e
+          echo "== 配置前内存 =="
+          free -h
+          nproc
+          # 已存在就跳过（重复 dispatch / 缓存恢复等场景）
+          if swapon --show | grep -q '/swapfile'; then
+            echo "swap 已存在，跳过"
+          else
+            echo "== 配置前磁盘 =="
+            df -h /
+            # fallocate 在部分文件系统上不被支持，回退到 dd
+            sudo fallocate -l 8G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=8192
+            sudo chmod 600 /swapfile
+            sudo mkswap /swapfile
+            sudo swapon /swapfile
+          fi
+          echo "== 配置后磁盘 =="
+          df -h /
+          echo "== 配置后内存 =="
+          free -h
+          swapon --show
+
       - name: 构建 recoveryimage
         env:
           # 允许手动 dispatch 时指定 release 段；留空则走下面的自动探测。
@@ -300,10 +342,27 @@ jobs:
           fi
           echo "最终 lunch 组合：${LUNCH_USED}"
 
-          mka recoveryimage
+          # 内存采样：后台每 10 秒记一次可用内存与 swap 占用。
+          # 上一次 runner 失联后日志 blob 直接 BlobNotFound（什么都没有），
+          # 只能靠这种落地到工作区的采样判断是不是真的 OOM。
+          MEMLOG=../build-mem.log
+          ( while :; do
+              date -u +%H:%M:%S
+              free -m | awk '/^Mem:|^Swap:/{printf "  %s total=%s used=%s free=%s avail=%s\n", $1, $2, $3, $4, $7}'
+              sleep 10
+            done ) > "$MEMLOG" 2>&1 &
+          MEMPID=$!
+          trap 'kill "$MEMPID" 2>/dev/null || true' EXIT
+
+          # 并行度显式限制：托管 runner 只有 2 核，mka 默认按 nproc 开，
+          # 显式给 -j 只是让行为可预期（真正的内存压力在单进程上，靠上面的 swap 吸收）。
+          mka -j"$(nproc)" recoveryimage
           echo "== 产物 =="
           ls -l out/target/product/m2461/recovery.img || \
             ls -l out/target/product/*/recovery.img
+          kill "$MEMPID" 2>/dev/null || true
+          echo "== 构建期内存采样（灰显示最后 20 条）=="
+          tail -20 "$MEMLOG" || true
 
       - name: 上传 recovery 构件
         run: |
@@ -367,6 +426,13 @@ jobs:
           cp -f android-src/out/*.log ci-out/logs/ 2>/dev/null || true
           # recovery 日志可能在 soong/ 下
           find android-src/out -maxdepth 3 -name '*.log' -exec cp -f {} ci-out/logs/ \; 2>/dev/null || true
+          # 内存采样日志（由「构建 recoveryimage」步骤后台写入）：runner 失联时
+          # 这段是唯一能证明/排除 OOM 的证据，务必一并带上。
+          cp -f build-mem.log ci-out/logs/ 2>/dev/null || true
+          # 磁盘余量快照：AOSP 的 out/ 极易撑爆托管 runner 的磁盘，
+          # 与 OOM 一样会让构建中途死掉，这里留一份落盘记录。
+          { echo "== df -h =="; df -h; echo; echo "== free -h =="; free -h; echo; echo "== du out =="; du -sh android-src/out 2>/dev/null || true; } \
+            > ci-out/logs/resource-snapshot.txt 2>&1 || true
           ls -la ci-out/ ci-out/logs/ 2>/dev/null | head -40
 
       - name: 发布到 ci-artifacts 分支
