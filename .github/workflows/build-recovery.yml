@@ -59,6 +59,12 @@ jobs:
   recovery:
     name: 编译 recoveryimage
     runs-on: ubuntu-22.04
+    # 兜底 guard：只允许 main 上跑。
+    # 防未来有人给 04 链加 `'**'` 或 tag 触发 —— 那会把「一次 55~70 分钟的
+    # recovery 构建」变成「任何分支一推就烧一台 runner」的自触发放大器。
+    # 本 job 的 push 触发本来就只有 branches: [main]，这一行是把它从「状态」
+    # 变成「契约」；成本 0。
+    if: github.ref == 'refs/heads/main'
     timeout-minutes: 360
     steps:
       - name: 获取本仓库源码
@@ -220,6 +226,9 @@ jobs:
         env:
           # 允许手动 dispatch 时指定 release 段；留空则走下面的自动探测。
           TARGET_RELEASE: ${{ inputs.target_release }}
+          # 周期外推要往 ci-live 分支 PUT 快照；permissions.contents=write 已具备。
+          # GITHUB_REPOSITORY / GITHUB_RUN_ID / GITHUB_SHA 是 Actions 内置变量，无需声明。
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
           cd android-src
@@ -342,25 +351,69 @@ jobs:
           fi
           echo "最终 lunch 组合：${LUNCH_USED}"
 
-          # 内存采样：后台每 10 秒记一次可用内存与 swap 占用。
-          # 上一次 runner 失联后日志 blob 直接 BlobNotFound（什么都没有），
-          # 只能靠这种落地到工作区的采样判断是不是真的 OOM。
+          # 资源采样（后台每 10 秒）：runner 失联后日志 blob 会直接 BlobNotFound，
+          # 工作区采样是唯一能证明/排除 OOM 的证据。同时记 df —— 「磁盘写满」
+          # 与「OOM」在 check-run annotation 上是同一句话，无法区分。
+          # 只落**原始文本**，不做任何解析/判断：死前采样越哑越可信（解析逻辑
+          # 本身可能有错，还会掩盖字段变化）。N1（swap 到底有没有生效）的判据
+          # 就藏在 free -m 的 "Swap: total" 与 swapon --show 里，取值解释见报告。
           MEMLOG=../build-mem.log
-          ( while :; do
-              date -u +%H:%M:%S
-              free -m | awk '/^Mem:|^Swap:/{printf "  %s total=%s used=%s free=%s avail=%s\n", $1, $2, $3, $4, $7}'
+          ( i=0; while :; do
+              echo "== $(date -u +%H:%M:%S) =="
+              free -m
+              swapon --show 2>/dev/null || true
+              df -h /
+              # du 要全树遍历：out/ 到几十 G 时单次要几分钟，还会和 ninja 抢 IO。
+              # 每 180 次迭代（约 30 分钟）才算一次，靠 df 画趋势已经够。
+              if [ $((i % 180)) -eq 0 ]; then
+                du -sh out 2>/dev/null || true
+              fi
+              i=$((i + 1))
               sleep 10
             done ) > "$MEMLOG" 2>&1 &
           MEMPID=$!
-          trap 'kill "$MEMPID" 2>/dev/null || true' EXIT
 
-          # 并行度显式限制：托管 runner 只有 2 核，mka 默认按 nproc 开，
-          # 显式给 -j 只是让行为可预期（真正的内存压力在单进程上，靠上面的 swap 吸收）。
+          # 周期外推（构建刚开始推一份 + 之后每 5 分钟一份）：把资源快照
+          # PUT 到 ci-live 分支。只在 runner 被硬杀时才有价值 —— 那种情况下
+          # build-mem.log 与 ci-out/ 一起消失（实测 run 47586563549 /
+          # 47592950196 的 ci-artifacts 目录连 STATUS.txt 都没有）。
+          # n=1 立即推：N1 只需任意一份快照即可判定（swap 是否存在是静态事实），
+          # 早推一份顺带证明「快照链路本身能不能用」。
+          ( n=0; while :; do
+              n=$((n + 1))
+              if [ "$n" -ne 1 ] && [ $((n % 5)) -ne 0 ]; then
+                sleep 60
+                continue
+              fi
+              { echo "== free -m =="; free -m
+                echo "== swapon --show =="; swapon --show 2>/dev/null || true
+                echo "== df -h / =="; df -h /
+                # du 在 out/ 有几十 G 时要跑几分钟，还会和构建抢 IO：
+                # 只在每 3 次外推（约 15 分钟）时做一次，df 已经能画出磁盘趋势
+                if [ $((n % 15)) -eq 0 ]; then
+                  echo "== du out =="; du -sh out 2>/dev/null || true
+                fi
+              } > ../live-snap.txt 2>&1
+              python3 ../.github/scripts/live-snapshot.py \
+                ../live-snap.txt "$(date -u +%H%M%S)" || true
+              sleep 60
+            done ) >> ../live-snap.log 2>&1 &
+          LIVEPID=$!
+
+          # 两个后台进程都要 kill：漏掉任何一个，step 会挂到 timeout-minutes
+          # ${LIVEPID:-} 而不是 $LIVEPID：万一在 LIVEPID 赋值前就退出，
+          # 裸 $LIVEPID 在 set -u 下会让 trap 自己报 unbound variable 并改写退出码。
+          trap 'kill "$MEMPID" ${LIVEPID:-} 2>/dev/null || true' EXIT
+
+          # 并行度显式限制：runner 是 4 vCPU / 16 GB。soong 的默认并行度是
+          # NumCPU()+2 = 6（ui/build/config.go:245），这里给 -j4 让行为可预期。
+          # 但真正的内存闸门不是 -j，而是 HighmemParallel()：totalRAM <= 16 GiB
+          # 时它硬限为 1 个 highmem 进程，-j 动不了它。
           mka -j"$(nproc)" recoveryimage
           echo "== 产物 =="
           ls -l out/target/product/m2461/recovery.img || \
             ls -l out/target/product/*/recovery.img
-          kill "$MEMPID" 2>/dev/null || true
+          kill "$MEMPID" ${LIVEPID:-} 2>/dev/null || true
           echo "== 构建期内存采样（灰显示最后 20 条）=="
           tail -20 "$MEMLOG" || true
 
@@ -429,6 +482,35 @@ jobs:
           # 内存采样日志（由「构建 recoveryimage」步骤后台写入）：runner 失联时
           # 这段是唯一能证明/排除 OOM 的证据，务必一并带上。
           cp -f build-mem.log ci-out/logs/ 2>/dev/null || true
+          # 周期外推的执行日志：证明「外推到底成没成」，否则 ci-live 空着也不知道原因
+          cp -f live-snap.log ci-out/logs/ 2>/dev/null || true
+          # 大文件（soong trace / verbose log）**限体积复制**：
+          #   - build.trace.gz 在完整 AOSP 构建里可达数百 MB，ci-publish.sh 的
+          #     50 MB 上限会把它整个跳过，还会让 dist 传输变慢；
+          #   - 这两个文件的价值在「死前最后几分钟」，截断头部即可，不需要全量。
+          # 因此：< 32 MB 全量拷；>= 32 MB 只拷尾部 8 MB 并记一行说明。
+          copy_bounded() {
+            src="$1"; dst="$2"; cap=$((32 * 1024 * 1024)); tail_bytes=$((8 * 1024 * 1024))
+            [ -f "$src" ] || return 0
+            sz=$(stat -c %s "$src" 2>/dev/null || echo 0)
+            if [ "${sz:-0}" -le "$cap" ]; then
+              cp -f "$src" "$dst" 2>/dev/null || true
+              echo "$(basename "$src") ${sz} B -> 全量" >> ci-out/logs/large-files.txt
+            else
+              tail -c "$tail_bytes" "$src" > "$dst" 2>/dev/null || true
+              echo "$(basename "$src") ${sz} B -> 仅尾部 ${tail_bytes} B" >> ci-out/logs/large-files.txt
+            fi
+          }
+          copy_bounded android-src/out/build.trace.gz ci-out/logs/build.trace.gz
+          copy_bounded android-src/out/verbose.log.gz ci-out/logs/verbose.log.gz
+          # 直接证明 P0-3 是否生效：soong 在 preProductConfigSetup 里会打印
+          # 真实并行度与 highmem 池深度（cmd/soong_ui/main.go:283-285）。
+          grep -h Parallelism android-src/out/soong.log >> ci-out/logs/soong-parallelism.txt 2>/dev/null || true
+          # 三项体积快照：源码树 / out / .repo 一直是「未测得」，补上才算有数据。
+          # 注意写到**独立文件**：下面 resource-snapshot.txt 用的是 '>'（覆盖），
+          # 若这里也 append 到同一文件会在下一行被整体覆盖掉。
+          du -sh android-src android-src/out android-src/.repo 2>/dev/null \
+            > ci-out/logs/du-snapshot.txt || true
           # 磁盘余量快照：AOSP 的 out/ 极易撑爆托管 runner 的磁盘，
           # 与 OOM 一样会让构建中途死掉，这里留一份落盘记录。
           { echo "== df -h =="; df -h; echo; echo "== free -h =="; free -h; echo; echo "== du out =="; du -sh android-src/out 2>/dev/null || true; } \
