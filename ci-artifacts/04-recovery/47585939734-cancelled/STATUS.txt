@@ -1,0 +1,6 @@
+workflow: 04-recovery
+run_id: 47585939734
+conclusion: cancelled
+sha: d02a546dba53af02e3e00c0b1815270dec58015d
+time: 2026-12-06T00:13:28Z
+files: 0
