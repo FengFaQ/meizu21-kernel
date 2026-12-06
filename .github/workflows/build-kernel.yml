@@ -509,6 +509,27 @@ jobs:
           export AK3_LOCAL="$PWD/ak3-master"
           test -d "$AK3_LOCAL" || { echo "::error::AK3 母版目录缺失：$AK3_LOCAL"; exit 1; }
 
+          # ---- 回填链的正确接法 ----------------------------------------------
+          # 「集成 KSU」步骤把自述行 KSU_INTEGRATE 解析成 KSU_REPO_EFFECTIVE /
+          # KSU_COMMIT_EFFECTIVE 写进 $GITHUB_ENV。GITHUB_ENV 的写入在**后续步骤**
+          # 里会以普通环境变量形式存在，所以这里直接读 shell 变量 —— 这是**唯一来源**：
+          # 打包时写进 .build-info 的 SHA 与集成时真正 checkout 的 SHA 是同一个值。
+          #
+          # 不用 `env: KSU_REPO: ${{ env.KSU_REPO_EFFECTIVE }}` 的原因：那依赖
+          # 「env 表达式上下文是否随 GITHUB_ENV 更新」这一条行为，历史上随 runner
+          # 版本有过差异；而 shell 层面的读取没有这个不确定性。既然只需要一条可行
+          # 路径，就取没有歧义的那条，不并列两种来源。
+          #
+          # stock：集成步骤被 if: 跳过 ⇒ 两个变量不存在 ⇒ 导出空串 ⇒
+          # package-kernel.sh 走 `if [ "$VARIANT" = stock ]` 分支强制 none/none。
+          if [ "$VARIANT" != "stock" ]; then
+            : "${KSU_REPO_EFFECTIVE:?集成步骤未回填 KSU_REPO_EFFECTIVE —— 回填链断了，打包无法记录上游仓库}"
+            : "${KSU_COMMIT_EFFECTIVE:?集成步骤未回填 KSU_COMMIT_EFFECTIVE —— 回填链断了，打包无法记录上游 commit}"
+          fi
+          export KSU_REPO="${KSU_REPO_EFFECTIVE:-}"
+          export KSU_COMMIT="${KSU_COMMIT_EFFECTIVE:-}"
+          echo "打包用上游：repo=${KSU_REPO:-<none>} commit=${KSU_COMMIT:-<none>}"
+
           set -o pipefail
           ./scripts/package-kernel.sh \
             out/arch/arm64/boot/Image \
@@ -527,6 +548,10 @@ jobs:
           BI_VARIANT=$(sed -n 's/^variant=//p' ci-out/logs/build-info-${VARIANT}.txt | head -n1)
           test "$BI_VARIANT" = "$VARIANT" \
             || { echo "::error::.build-info 的 variant='$BI_VARIANT' 与矩阵 '$VARIANT' 不一致"; exit 1; }
+          # .build-info 里的 ksu_commit 必须与集成时回填的 SHA 逐字相同（同一条回填链的终点）
+          BI_KSU_COMMIT=$(sed -n 's/^ksu_commit=//p' ci-out/logs/build-info-${VARIANT}.txt | head -n1)
+          test "$BI_KSU_COMMIT" = "${KSU_COMMIT:-none}" \
+            || { echo "::error::.build-info 的 ksu_commit='$BI_KSU_COMMIT' 与集成回填 '$KSU_COMMIT' 不一致"; exit 1; }
           case "$ZIP_NAME" in
             "meizu21-M2461-${VARIANT}-${SHORT_SHA}-AnyKernel3.zip") ;;
             *) echo "::error::zip 名 '$ZIP_NAME' 不符合命名契约"; exit 1 ;;
