@@ -1,0 +1,7 @@
+variant=stock
+image_sha256=39e8ef02276a6a71d5e58c9f9b701e582dbc2b6f56b51a523374232ccd35efb8
+image_bytes=34101760
+CONFIG_KALLSYMS_ALL=y
+CONFIG_KPROBES=y
+CONFIG_EXT4_FS=y
+CONFIG_KSU=<absent>
