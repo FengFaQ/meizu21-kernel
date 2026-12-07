@@ -1,0 +1,290 @@
+diff --git a/.github/workflows/build-recovery.yml b/.github/workflows/build-recovery.yml
+--- a/.github/workflows/build-recovery.yml
++++ b/.github/workflows/build-recovery.yml
+@@ -90,16 +90,59 @@
+           echo "磁盘空间（需 ~200G 源码 + 构建）"
+           echo "repo 版本: $(repo --version 2>/dev/null | head -1 || repo version 2>/dev/null | head -1 || echo unknown)"
+ 
+-      - name: 缓存 AERA 源码树
+-        id: source-cache
+-        uses: actions/cache@v4
+-        with:
+-          path: android-src
+-          key: aera-src-${{ inputs.sync_branch || 'aera-16.0' }}-v1
+-          # 源码树体积巨大（~200G），缓存命中能显著加速；未命中则完整同步
++      # -----------------------------------------------------------------------
++      # 磁盘腾挪：必须在 repo sync 之前做。
++      #
++      # 实测（run 47612275804 日志 :551-553 与 :728-729）：
++      #   apt 装完依赖后   /dev/root 146G 已用 62G（剩 84G）
++      #   repo sync 之后   /dev/root 146G 已用 138G（剩 7.4G，95%）
++      # 也就是说 AERA-16 一棵树就吃掉约 76 G，而 out/ 还要 40 G 量级 ——
++      # 146 G 的根分区根本装不下，构建必然写满磁盘。
++      # 这不是内存问题：同一次 run 的 ci-live 快照
++      # （04-live/47612275804/snap-053507.txt）显示 Mem available 14.7 G、
++      # swap 3 G 完全够用，真正见底的是磁盘。
++      #
++      # ubuntu-22.04 托管镜像预装了相当多与本构建无关的东西
++      # （Android SDK/NDK、.NET、Haskell/ghcup、boost、CodeQL、docker 镜像），
++      # 合计 20~30 G。这里先清掉，把预算全部让给源码树与 out/。
++      # -----------------------------------------------------------------------
++      - name: 释放 runner 预装工具链占用的磁盘
++        run: |
++          set -e
++          echo "== 清理前 =="
++          df -h /
++          for d in \
++              /usr/local/lib/android \
++              /usr/share/dotnet \
++              /opt/ghc \
++              /usr/local/.ghcup \
++              /usr/local/share/boost \
++              /opt/hostedtoolcache \
++              /usr/local/lib/android/sdk \
++              /opt/google; do
++            if [ -e "$d" ]; then
++              sz=$(sudo du -sh "$d" 2>/dev/null | cut -f1)
++              sudo rm -rf "$d" 2>/dev/null || true
++              echo "  已删除 $d（$sz）"
++            fi
++          done
++          # docker 预装镜像（本构建不用 docker）
++          sudo docker image prune -af >/dev/null 2>&1 || true
++          sudo apt-get -y autoremove --purge >/dev/null 2>&1 || true
++          sudo apt-get clean >/dev/null 2>&1 || true
++          sudo rm -rf /var/lib/apt/lists/* 2>/dev/null || true
++          echo "== 清理后 =="
++          df -h /
+ 
++      # -----------------------------------------------------------------------
++      # 这里原本有一个 `actions/cache@v4` 缓存整个 `android-src`（key
++      # aera-src-<branch>-v1）。它**永远不可能命中**：GitHub Actions 单仓
++      # 缓存总量上限 10 GB，而 AERA-16 源码树 76 G+，上传阶段必然失败/被跳过。
++      # 实测每次 run 都是 `Cache not found for input keys: aera-src-aera-16.0-v1`，
++      # 后面的「恢复源码树（缓存命中）」步骤在 11 次 run 里 11 次 skipped，
++      # 属于纯死代码 + 每次白跑一次缓存探测。已移除。
++      # -----------------------------------------------------------------------
+       - name: 同步 AERA Recovery 源码
+-        if: ${{ steps.source-cache.outputs.cache-hit != 'true' }}
+         run: |
+           set -e
+           mkdir -p android-src
+@@ -115,17 +158,84 @@
+             chmod a+x "$HOME/bin/repo"
+           fi
+           export PATH="$HOME/bin:$PATH"
++          echo "== 同步前磁盘 =="
++          df -h /
+           repo init --depth=1 -u "${MANIFEST_URL}" -b "${SYNC_BRANCH}"
+-          repo sync -c --force-sync --no-clone-bundle --no-tags -j"$(nproc)" || \
++          # --no-tags/--no-clone-bundle 已有；再加 --optimized-fetch 减少重复对象。
++          # 保留 -c（只取当前分支）与 --depth=1，这两条是磁盘上最有效的两个开关。
++          repo sync -c --force-sync --no-clone-bundle --no-tags --optimized-fetch \
++              -j"$(nproc)" || \
+             repo sync -c --force-sync --no-clone-bundle --no-tags -j4
++          echo "== 同步后磁盘（这一步是磁盘消耗的主要来源）=="
++          df -h /
++          du -sh . .repo 2>/dev/null || true
++          # 保留 manifest 作为溯源证据（删 .repo 前先摘出来）
++          mkdir -p ../sync-meta
++          cp -a .repo/manifests ../sync-meta/manifests 2>/dev/null || true
++          cp -a .repo/manifest.xml ../sync-meta/ 2>/dev/null || true
+         env:
+           SYNC_BRANCH: ${{ inputs.sync_branch || 'aera-16.0' }}
+ 
+-      - name: 恢复源码树（缓存命中）
+-        if: ${{ steps.source-cache.outputs.cache-hit == 'true' }}
++      # -----------------------------------------------------------------------
++      # 磁盘深度回收：删掉 repo 的 git 对象库。
++      #
++      # 为什么这一步是必需的，而不是「优化」：
++      #   AERA-16 的 manifest 有 989 个项目，`repo sync --depth=1` 后
++      #   /dev/root 146G 已用 138G（实测 run 47612275804 日志 :728-729），
++      #   `.repo` 里的 git 对象库与工作树几乎 1:1 各占一半。
++      #   而 recovery 的 out/ 还要 40G 量级 —— 不清出这块空间，构建必然写满磁盘，
++      #   表现就是「soong bootstrap 到一半收到 shutdown signal」（:1108-1117），
++      #   日志里连一个 ENOSPC 都不会有。
++      #
++      # 为什么删了不影响构建：
++      #   `mka recoveryimage` 全程读的是**工作树里的文件**与 Android.bp/Android.mk，
++      #   不读 git 历史。envsetup.sh 的 gettop 是 realpath，lunch/mka 都不调 git。
++      #   更直接的旁证：AOSP 官方发布的 android-*.tar 源码包**本来就不含 .git**，
++      #   用那种 tarball 构建 recovery 是社区常规做法。
++      #   唯一受影响的是「事后还想在这个目录里跑 git/repo」，而本 workflow 在
++      #   sync 之后不再需要它们（manifest 已在上一节摘到 ../sync-meta 留档）。
++      #
++      # 能回收多少：repo sync 用了 --depth=1，历史只有 1 个 commit，
++      # 所以 76 G 里绝大部分是「工作树 + 与之等量的对象库」，删对象库通常能
++      # 收回 30 G 上下 —— 这是本 workflow 里最有效的一次性腾挪。
++      #
++      # 安全阀：只在剩余空间低于阈值时才删；删之前先量体积并打印。
++      # -----------------------------------------------------------------------
++      - name: 回收 repo git 对象库（磁盘不足时）
+         run: |
+-          echo "源码树缓存命中，跳过 repo sync"
+-          ls android-src | head -20
++          set -e
++          cd android-src
++          avail_gb=$(df -Pm / | awk 'NR==2 {printf "%d", $4/1024}')
++          echo "当前根分区可用: ${avail_gb} GB"
++          threshold_gb=65
++          if [ "${avail_gb:-0}" -ge "$threshold_gb" ]; then
++            echo "可用 ${avail_gb} GB >= ${threshold_gb} GB，保留 .repo 不动"
++            exit 0
++          fi
++          echo "可用 ${avail_gb} GB < ${threshold_gb} GB，回收 git 对象库"
++          du -sh .repo 2>/dev/null || true
++          # repo sync 之后真正占地方的是这两处：
++          #   .repo/projects/<name>.git  —— 每个项目的实际对象库（工作树的 .git
++          #                                 是一个 gitfile，指回这里）
++          #   .repo/project-objects      —— 跨项目共享的对象库
++          du -sh .repo/projects 2>/dev/null || true
++          du -sh .repo/project-objects 2>/dev/null || true
++          rm -rf .repo/project-objects 2>/dev/null || true
++          rm -rf .repo/projects 2>/dev/null || true
++          # 工作树里的 .git（gitfile / 目录）此时已指向不存在的对象库，
++          # 留着只会让后续任何 git 调用以「不是仓库」的错误噪声出现，一并清掉。
++          # 注意只清工作树里的 .git，.repo/manifests 与 ../sync-meta 已另行保留。
++          #
++          # 残余风险（已知并接受）：极少数 Android.bp / Android.mk 的 genrule 会用
++          # `git describe` 生成版本串，那些模块在 .git 被删后会退回默认值或报错。
++          # 若真是它们导致构建失败，错误会明确指向该模块，届时改用更大磁盘的
++          # runner 即可 —— 这条路径比「磁盘写满后被静默 SIGTERM」好定位得多。
++          find . -path ./.repo -prune -o -name '.git' -print0 2>/dev/null \
++            | xargs -0 -r rm -rf 2>/dev/null || true
++          echo "== 回收后磁盘 =="
++          df -h /
++          du -sh . 2>/dev/null || true
++          du -sh .repo 2>/dev/null || true
+ 
+       - name: 放置设备树
+         run: |
+@@ -180,47 +290,84 @@
+           ls -l "$DST/recovery/root/system/etc/twrp.flags" \
+                 "$DST/recovery/root/system/bin/busybox" 2>/dev/null || true
+ 
+-      # 托管 runner 内存不足防护。
++      # 托管 runner 资源防护。
+       #
+-      # 失败证据（run 47586563549 第 10 步，47 分钟后失败）：GitHub 只给了一条
+-      # check-run annotation——
+-      #   The hosted runner lost communication with the server. Anything in your
+-      #   workflow that terminates the runner process, starves it for CPU/Memory,
+-      #   or blocks its network access can cause this error.
+-      # 且 actions/jobs/<id>/logs 直接返回 BlobNotFound（日志 blob 已不存在），
+-      # 说明不是编译报错、不是 lunch 失败，而是 runner 进程本身被内核 OOM killer
+-      # 或资源耗尽杀掉，与服务器的连接随之中断。
+-      #
+-      # AOSP 构建的峰值内存来自 soong_build、lld 链接与 dex2oat 这类单进程大户，
+-      # 并行度只是次要因素（ubuntu-22.04 托管 runner 只有 2 核 / 7 GB）。
+-      # 于是这里补 8 GB swap，让峰值能溢到交换区而不是被内核 OOM killer 杀掉。
+-      #
+-      # 为什么是 8 GB 而不是更大：swap 文件与 out/ 目录共用同一块磁盘，
+-      # recovery 构建的 out/ 本身可达数十 GB，swap 开太大会先把磁盘撑爆
+-      # （那会变成另一种更难定位的失败）。8 GB 足够吸收峰值，且留足 out/ 空间。
+-      - name: 配置 swap（缓解 runner 内存不足导致的失联）
++      # 纠错记录：这里原先的注释把历史失败（run 47586563549 / 47592950196，
++      # 「The hosted runner lost communication with the server」）归因为
++      # 「ubuntu-22.04 只有 2 核 / 7 GB，OOM killer 杀掉进程」。实测证伪：
++      #   - 同一次 run 日志 :725 `nproc` → 4
++      #   - :723 `Mem: 15Gi`，available 14Gi
++      #   - ci-live 快照 04-live/47612275804/snap-053507.txt 同样显示
++      #     Mem available 14734 MB
++      # 内存完全够用。真正的瓶颈在磁盘：repo sync 后 /dev/root 146G 已用 138G，
++      # 只剩 7.4G（95%），soong 才 bootstrap 到 130/131 就被外部 shutdown 信号
++      # 打断（:1108-1117）。所以：
++      #   1) 磁盘腾挪放在 sync 之前（见「释放 runner 预装工具链占用的磁盘」）；
++      #   2) swap 仍然保留，但判据从「有没有 /swapfile」改成「总量够不够」——
++      #      runner 镜像自带 3G /swapfile 会让原来的 `grep -q '/swapfile'`
++      #      永远短路，8G swap 从未被创建过；
++      #   3) 补 swap 前先看磁盘余量：磁盘本来就是瓶颈，绝不能为救内存先撑爆磁盘。
++      #      （实测 runner 自带 3G swap，Mem available 14G，内存并非瓶颈；
++      #      这里补到 8G 只是兜底，不指望它解决任何已知失败。）
++      - name: 配置 swap（总量补到 8G）
+         run: |
+           set -e
+           echo "== 配置前内存 =="
+           free -h
+-          nproc
+-          # 已存在就跳过（重复 dispatch / 缓存恢复等场景）
+-          if swapon --show | grep -q '/swapfile'; then
+-            echo "swap 已存在，跳过"
+-          else
+-            echo "== 配置前磁盘 =="
++          echo "nproc=$(nproc)"
++          swapon --show || true
++
++          cur_mb=$(free -m | awk '/^Swap:/ {print $2}')
++          echo "当前 swap 总量: ${cur_mb} MB"
++          want_mb=8192
++          if [ "${cur_mb:-0}" -lt "$want_mb" ]; then
++            add_mb=$(( want_mb - cur_mb ))
++            echo "补充 ${add_mb} MB swap 到 /swapfile2"
++            echo "== 补 swap 前磁盘 =="
+             df -h /
+-            # fallocate 在部分文件系统上不被支持，回退到 dd
+-            sudo fallocate -l 8G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=8192
+-            sudo chmod 600 /swapfile
+-            sudo mkswap /swapfile
+-            sudo swapon /swapfile
++            # 先确认磁盘真有余量再加，避免「为救内存先撑爆磁盘」
++            avail_mb=$(df -Pm / | awk 'NR==2 {print $4}')
++            if [ "${avail_mb:-0}" -lt $(( add_mb + 8192 )) ]; then
++              echo "::warning::磁盘仅剩 ${avail_mb} MB，跳过补 swap（本就不该在这里抢磁盘）"
++            else
++              sudo fallocate -l "${add_mb}M" /swapfile2 \
++                || sudo dd if=/dev/zero of=/swapfile2 bs=1M count="$add_mb" status=none
++              sudo chmod 600 /swapfile2
++              sudo mkswap /swapfile2
++              sudo swapon /swapfile2
++            fi
++          else
++            echo "swap 总量已达 ${cur_mb} MB，无需补充"
+           fi
+           echo "== 配置后磁盘 =="
+           df -h /
+           echo "== 配置后内存 =="
+           free -h
+-          swapon --show
++          swapon --show || true
++
++      # 构建前的磁盘硬闸门。
++      # 没有这一条，一旦磁盘不够，失败会以「runner 收到 shutdown signal」的形式
++      # 出现在 3 分钟后，日志里一个 ENOSPC 都没有（实测如此），排查成本极高。
++      # 有了这一条，失败立刻以「磁盘余量不足」的明确结论出现，并且附带 du 明细。
++      - name: 构建前磁盘闸门
++        run: |
++          set -e
++          echo "== 磁盘现状 =="
++          df -h /
++          avail_gb=$(df -Pm / | awk 'NR==2 {printf "%d", $4/1024}')
++          echo "根分区可用: ${avail_gb} GB"
++          echo "== 各目录占用 =="
++          du -sh android-src android-src/.repo android-src/out 2>/dev/null || true
++          # AOSP recovery 的 out/ 实测需要 30-45 G（soong + 编译产物 + 镜像），
++          # 取 40 G 作为下限；低于它直接判死，不再浪费 20 分钟去撞墙。
++          need_gb=40
++          if [ "${avail_gb:-0}" -lt "$need_gb" ]; then
++            echo "::error::磁盘余量不足：可用 ${avail_gb} GB < 需求 ${need_gb} GB"
++            echo "  146G 根分区装不下「AERA 源码树 + out/」，需要更大的 runner 磁盘"
++            echo "  或进一步裁剪 manifest 项目"
++            exit 1
++          fi
++          echo "磁盘余量满足构建需求（${avail_gb} GB >= ${need_gb} GB）"
+ 
+       - name: 构建 recoveryimage
+         env:
+@@ -232,8 +379,11 @@
+         run: |
+           set -e
+           cd android-src
+-          export USE_CCACHE=1
+-          export CCACHE_DIR="$PWD/.ccache"
++          # CCACHE 在这里是纯负担：缓存目录在本次 runner 的工作区里，
++          # run 结束即销毁，跨 run 零命中；而它会把每个编译产物再复制一份，
++          # 在只剩个位数 GB 的磁盘上等于凭空多占 5~10 G。故显式关闭。
++          export USE_CCACHE=0
++          export CCACHE_DISABLE=1
+           export LC_ALL=C
+ 
+           # envsetup.sh 提供 lunch / mka / get_build_var / list_products 等函数，

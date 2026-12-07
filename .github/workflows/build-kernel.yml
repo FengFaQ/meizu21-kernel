@@ -423,17 +423,61 @@ jobs:
               echo "::error::CONFIG_KSU=m：KernelSU 被编成模块而非内建，Image 中不会有 SU"
               exit 1
             fi
-            # 注意：find 未命中时仍然返回 0，所以不能写成 `if ! KOBJ=$(find ...)`——
-            # 那样失败分支永远不进入，报错会退化成误导性的「kernelsu.o 为空」。
-            KOBJ=$(find out -path '*/drivers/kernelsu/kernelsu.o' -print -quit)
-            if [ -z "$KOBJ" ]; then
-              echo "::error::找不到 out/**/drivers/kernelsu/kernelsu.o"
+            # ---- 内建产物断言（对象形态 + 符号形态，双闸门） -------------------
+            # 历史 bug（run 47627947575 / 47616870297）：这里原本断言
+            #   find out -path '*/drivers/kernelsu/kernelsu.o'
+            # 存在。该路径在任何一棵内核树上都**永远不存在**：
+            # 三家上游（SukiSU-Nova / BakaSU / FinaSU）的 kernel/Kbuild 都是
+            #   kernelsu-objs := core/init.o …（几十个成员）
+            #   obj-$(CONFIG_KSU) += kernelsu.o
+            # 这种 composite object 写法在**内建**场景下由 kbuild 展开成各 .o，
+            # 直接 `ar` 进 out/drivers/kernelsu/built-in.a，磁盘上从不落 kernelsu.o
+            # （只有 obj-m 的 LKM 场景才会 `ld -r` 出 kernelsu.ko）。
+            # 结果：编译完全成功、Image 里 SU 齐全，自检却恒假失败，
+            # 三个变体连坐失败，产物上传/打包/发布全被 skipped。
+            #
+            # 断言改成两条**真实存在**的判据：
+            #   1) 内建归档 out/drivers/kernelsu/built-in.a 存在且非空；
+            #   2) System.map 里能查到 KSU 的强符号（不是 __kcfi_typeid_ 弱符号）。
+            # 第 2 条才是「job 绿但 Image 里没 SU」的真正防线：built-in.a 里塞了
+            # 一堆 .o 但没被 vmlinux 链接进去（obj-y 写错、Kconfig 被覆盖）时，
+            # 第 1 条会过、第 2 条不会过。
+            KBUILTIN=$(find out -path '*/drivers/kernelsu/built-in.a' -print -quit)
+            if [ -z "$KBUILTIN" ]; then
+              echo "::error::找不到 out/**/drivers/kernelsu/built-in.a（KSU 内建归档缺失）"
               echo "  --- out/drivers 下与 ksu 相关的内容 ---"
               find out/drivers -maxdepth 3 \( -name '*ksu*' -o -name 'kernelsu*' \) -print 2>/dev/null || true
               exit 1
             fi
-            echo "  OK kernelsu.o = $KOBJ"
-            test -s "$KOBJ" || { echo "::error::kernelsu.o 为空：$KOBJ"; exit 1; }
+            test -s "$KBUILTIN" \
+              || { echo "::error::built-in.a 为空：$KBUILTIN"; exit 1; }
+            echo "  OK KSU 内建归档 = $KBUILTIN ($(stat -c %s "$KBUILTIN") bytes)"
+
+            # 符号闸门：KSU 实体符号必须真的进了 System.map（= vmlinux → Image）。
+            # 只认 text/data/bss 段的实体符号（T/t/D/d/B/b/R/r），显式排除
+            # `__kcfi_typeid_*` 这类 CFI 类型哈希弱符号（W/v）：后者在「源码编过但
+            # 没被链接进 vmlinux」时也会出现（本仓库实测 System.map 里 26 条
+            # `__kcfi_typeid_*ksu*` 弱符号与 344 条实体 ksu_* 符号并存）。
+            # 用弱符号当判据 = 重演一次假阴性。
+            KSU_SYM_RE='^[0-9a-f]{16} [TtDdBbRr] (ksu_[A-Za-z0-9_]+|kernelsu_[A-Za-z0-9_]+)$'
+            KSU_SYMS=$(grep -Ec "$KSU_SYM_RE" out/System.map || true)
+            # 阈值 20：三家上游的实体符号数都在 300 量级（sukisu 实测 344），
+            # 留一个宽松下限既排除「零星撞名」，又不因上游增删函数而误报。
+            if [ "${KSU_SYMS:-0}" -lt 20 ]; then
+              echo "::error::System.map 里 KSU 实体符号只有 ${KSU_SYMS:-0} 个（期望 ≥20）：KSU 代码没被链进 vmlinux/Image"
+              echo "  --- System.map 中 ksu 相关行（前 20 条，含弱符号）---"
+              grep -iE ' (kernelsu|ksu)' out/System.map | head -20 || true
+              exit 1
+            fi
+            echo "  OK System.map 中 KSU 实体符号 ${KSU_SYMS} 个（示例如下）"
+            grep -E "$KSU_SYM_RE" out/System.map | head -5 || true
+
+            # 参考信息（不设闸门）：Image 里的 SU 版本横幅。上游的版本串是
+            # 构建期 $(info ...) 打印，不保证固化进二进制，所以这里只作证据
+            # 留痕，判绿与否完全取决于上面两条结构判据。
+            echo "  --- Image 中的 SU 横幅（仅供参考）---"
+            strings out/arch/arm64/boot/Image | grep -iE 'KernelSU|SukiSU|BakaSU|FinaSU' | head -5 \
+              || echo "  （Image 内未固化版本横幅，不影响判定）"
 
             # 变体专属：hooking 后端必须是我们显式选定的那个
             case "$VARIANT" in
