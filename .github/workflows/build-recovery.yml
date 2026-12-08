@@ -1,18 +1,59 @@
 name: 04 · AERA/TWRP Recovery 编译
 
-# 魅族 21（M2461）recovery 编译：同步 AERA Recovery（Android 16）源码，
-# 克隆设备树 device/meizu/m2461，并编译 recoveryimage。
+# 魅族 21（M2461）recovery 编译。
 #
-# 关键点：
-#   - 上游源码（AOSP/LineageOS/TeamWin/AERA）经 repo 同步；aosp remote 指向
-#     android.googlesource.com（GitHub runner 可直连，本机网络不可达属本地限制）。
-#   - 设备树自本仓库 device/meizu/m2461 提供（纯文本）；recovery 所需的预编译
-#     blobs（prebuilt/kernel、busybox、*.so 等）按 PREBUILT-BLOBS.md 说明，
-#     在构建时从上游 adontoo/device_meizu_m2461-twrp（twrp-16 分支）补齐。
-#   - 产物 recovery.img 默认仅作构件保留（本仓库不发布可刷写镜像，见 README）。
+# 本工作流是「照抄已验证能出片的参考工程」的结果：
+#   https://github.com/FengFaQ/MEIZU21-AERA_Recovery
+# 那个工程的 run 27 已产出 recovery.img（dist 分支 recovery.img.gz 57 MB
+# → 解压 100 MiB），是唯一被证明在这块设备上跑通的编译路径。
 #
-# 设备事实（来自 dt/m2461-flyme12.6-v2.dts 与上游设备树）：
-#   SoC SM8650 (Pineapple) · UFS · 1080x2340 · boot header v4 · 4096 页 · AB + 动态分区
+# ---------------------------------------------------------------------------
+# 为什么整体推倒重写，而不是继续在本工作流上打补丁
+# ---------------------------------------------------------------------------
+# 本仓库的 04 链从 run #1 到 #11 连续 11 次未成功，逐代排除记录：
+#
+#   1) run 47583201696：`Invalid lunch combo: twrp_m2461-eng`
+#      —— Android 13 起 lunch 必须三段式 <product>-<release>-<variant>。
+#
+#   2) run 47586563549 / 47592950196 / 47612275804：
+#      annotation 是「The hosted runner lost communication with the server」，
+#      旧注释归因为「ubuntu-22.04 只有 2 核 / 7 GB，OOM killer 杀进程」。
+#      实测证伪：nproc=4、Mem 15Gi。真因是磁盘 —— repo sync 后 /dev/root
+#      146G 已用 138G（95%），只剩 7.4G，soong bootstrap 到 130/131 就被
+#      收工，日志里连一个 ENOSPC 都没有。
+#
+#   3) run 47949287430（加了预装工具链清理 + .repo 回收 + 构建前磁盘闸门）：
+#      磁盘彻底解决 —— sync 前清掉 27G（84G→112G）、sync 后回收 .repo 18G
+#      （36G→53G），构建前仍有 47G 可用。但仍在 soong bootstrap 收尾处被
+#      SIGTERM。ci-live 三份快照给出真因：
+#        00:15:31  Mem available 14751 MB / Swap 8192 用 14 MB
+#        00:19:34  Mem available  1445 MB / Swap 8192 用 6195 MB
+#        00:24:39  Mem available  1009 MB / Swap 8192 用 8149 MB
+#      工作集 ≈ 14.4G RAM + 8.1G swap ≈ 22.5G —— 把 16G RAM 与 8G swap 全吃满，
+#      之后纯抖动，VM 失去响应。
+#
+#   4) run 47956985564（zram 方案）：zram 在这台 runner 上没能启用（快照里
+#      swapon 仍只有 /swapfile + /swapfile2），即退化回第 3 代。
+#
+# 参考工程的注释里记录了同样的踩坑史，并且给出了三条本仓库一直没做对的结论：
+#   a) 不要在 LVM/loop 卷上构树（他们九次 ENOSPC 的根因），直接用 runner 原生
+#      / 盘即可（145G，清掉预装工具链后约 112G 可用）；
+#   b) `mka` 绝不能管道给 tail —— 管道会把进度行全部吞掉，被杀时什么都看不到；
+#      必须写文件 + 独立 watchdog 输出；
+#   c) 4 vCPU / 16 GB 上默认并行度一定崩：用 16G **磁盘 swap**（不是 8G）+
+#      `SOONG_UI_JOB_LIMIT=3` + `mka -j3`。
+# 这三条正好解释了本仓库第 3 代为 8G swap 仍然不够、以及为什么被杀时日志里
+# 只剩 soong 的进度行 —— 于是这里直接采用它们的配方。
+#
+# ---------------------------------------------------------------------------
+# 与参考工程的差异（保留本仓库已有的能力）
+# ---------------------------------------------------------------------------
+#   - 保留 ci-artifacts 发布（无 token 也能取产物）与失败日志汇总；
+#   - 保留 build-recovery.yml 原有的 inputs 语义（publish_release / device_tree_ref）；
+#   - 设备树默认用参考工程里那份**已验证**的（比本仓库的完整得多：
+#     BoardConfig.mk 10119 B vs 5169 B，twrp_m2461.mk 2416 B vs 564 B，
+#     另有 aera_m2461.mk / BLOBS.md）；需要对比本仓库自己的设备树时把
+#     `use_own_device_tree` 打开即可，两份都会留在产物里。
 
 on:
   workflow_dispatch:
@@ -24,17 +65,15 @@ on:
       sync_branch:
         description: 'AERA manifest 分支'
         type: string
-        default: 'aera-16.0'
+        default: 'main'
       device_tree_ref:
-        description: '上游预编译 blobs 来源设备树 ref'
+        description: '参考工程分支（提供设备树与三大 AERA 源码树）'
         type: string
-        default: 'twrp-16'
-      target_release:
-        description: 'lunch 的 release 段（留空则自动探测）'
-        type: string
-        default: ''
-  # push 触发：改动本工作流或构建脚本（如 gh-retry.sh）时自动重跑，
-  # 便于在无需手动 dispatch 的情况下验证修复（recovery 编译量大，默认不随每次 push 触发）。
+        default: 'main'
+      use_own_device_tree:
+        description: '改用本仓库 device/meizu/m2461（默认用参考工程那份）'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -46,684 +85,492 @@ permissions:
   contents: write
 
 concurrency:
+  # 新提交直接取消在跑的旧构建：一次 recovery 编译要一小时级，
+  # 在旧代码上跑完纯属浪费 runner 时长（参考工程同款设置）。
   group: recovery-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
-  MANIFEST_URL: https://github.com/AERA-Recovery/android_manifest.git
-  DEVICE_TREE_UPSTREAM: https://github.com/adontoo/device_meizu_m2461-twrp
-  DEVICE_PATH: device/meizu/m2461
-  LUNCH_TARGET: twrp_m2461
+  # 参考工程自带 manifest + 三大 AERA 源码树 + 设备树，一个 URL 全包。
+  MANIFEST_URL: https://github.com/FengFaQ/MEIZU21-AERA_Recovery
+  MANIFEST_BRANCH: main
+  MONO_REPO: FengFaQ/MEIZU21-AERA_Recovery
+  LUNCH_TARGET: twrp_m2461-bp2a-eng
+  DEVICE_DIR: device/meizu/m2461
+  SRC: /build/source
+  MONO: /build/mono
+  SYNC_JOBS: '4'
 
 jobs:
   recovery:
     name: 编译 recoveryimage
-    runs-on: ubuntu-22.04
-    # 兜底 guard：只允许 main 上跑。
-    # 防未来有人给 04 链加 `'**'` 或 tag 触发 —— 那会把「一次 55~70 分钟的
-    # recovery 构建」变成「任何分支一推就烧一台 runner」的自触发放大器。
-    # 本 job 的 push 触发本来就只有 branches: [main]，这一行是把它从「状态」
-    # 变成「契约」；成本 0。
+    runs-on: ubuntu-latest
+    # guard：只允许 main 上跑，防未来有人加 `'**'` 或 tag 触发把
+    # 「一次一小时级构建」变成「任何分支一推就烧一台 runner」的自触发放大器。
     if: github.ref == 'refs/heads/main'
-    timeout-minutes: 360
-    steps:
-      - name: 获取本仓库源码
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
+    timeout-minutes: 350
 
+    steps:
+      # ---------------------------------------------------------------- 空间
+      # 参考工程用九次 ENOSPC 换来的结论：不要用 maximize-build-space 之类的
+      # loop 卷。它的 /pv.img 长在 / 里，写 /build 就是在吃 /，df 会一直报
+      # 「90 G 空闲」直到 pv.img 无法继续增长才突然全线写失败。
+      # runner 原生 / 盘本来就够（清完预装工具链约 112 G），直接在上面构树。
       - name: 计算构件名
         id: names
         run: |
-          echo "short_sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
           echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
 
-      - name: 安装宿主依赖
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends \
-            git git-lfs python3 python3-pip repo curl ca-certificates \
-            bison flex libncurses5-dev libssl-dev build-essential zip unzip \
-            xz-utils cpio rsync openjdk-17-jdk-headless \
-            libxml-simple-perl libxml2-utils default-jre
-          df -h / /mnt 2>/dev/null | head -5 || true
-          echo "磁盘空间（需 ~200G 源码 + 构建）"
-          echo "repo 版本: $(repo --version 2>/dev/null | head -1 || repo version 2>/dev/null | head -1 || echo unknown)"
-
-      # -----------------------------------------------------------------------
-      # 磁盘腾挪：必须在 repo sync 之前做。
-      #
-      # 实测（run 47612275804 日志 :551-553 与 :728-729）：
-      #   apt 装完依赖后   /dev/root 146G 已用 62G（剩 84G）
-      #   repo sync 之后   /dev/root 146G 已用 138G（剩 7.4G，95%）
-      # 也就是说 AERA-16 一棵树就吃掉约 76 G，而 out/ 还要 40 G 量级 ——
-      # 146 G 的根分区根本装不下，构建必然写满磁盘。
-      # 这不是内存问题：同一次 run 的 ci-live 快照
-      # （04-live/47612275804/snap-053507.txt）显示 Mem available 14.7 G、
-      # swap 3 G 完全够用，真正见底的是磁盘。
-      #
-      # ubuntu-22.04 托管镜像预装了相当多与本构建无关的东西
-      # （Android SDK/NDK、.NET、Haskell/ghcup、boost、CodeQL、docker 镜像），
-      # 合计 20~30 G。这里先清掉，把预算全部让给源码树与 out/。
-      # -----------------------------------------------------------------------
       - name: 释放 runner 预装工具链占用的磁盘
         run: |
-          set -e
-          echo "== 清理前 =="
+          echo "=== 清理前 ==="
           df -h /
-          for d in \
-              /usr/local/lib/android \
-              /usr/share/dotnet \
-              /opt/ghc \
-              /usr/local/.ghcup \
-              /usr/local/share/boost \
-              /opt/hostedtoolcache \
-              /usr/local/lib/android/sdk \
-              /opt/google; do
-            if [ -e "$d" ]; then
-              sz=$(sudo du -sh "$d" 2>/dev/null | cut -f1)
-              sudo rm -rf "$d" 2>/dev/null || true
-              echo "  已删除 $d（$sz）"
-            fi
-          done
-          # docker 预装镜像（本构建不用 docker）
-          sudo docker image prune -af >/dev/null 2>&1 || true
-          sudo apt-get -y autoremove --purge >/dev/null 2>&1 || true
-          sudo apt-get clean >/dev/null 2>&1 || true
-          sudo rm -rf /var/lib/apt/lists/* 2>/dev/null || true
-          echo "== 清理后 =="
+          df -i /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /opt/hostedtoolcache /usr/local/share/boost \
+                      /usr/share/swift /usr/lib/jvm /usr/local/aws-cli \
+                      /usr/local/aws /opt/microsoft /usr/local/.ghcup \
+                      /opt/az /usr/share/miniconda /usr/local/go \
+                      /usr/lib/mono /usr/lib/R || true
+          sudo docker system prune --all --force --volumes || true
+          sudo apt-get clean || true
+          sudo rm -rf /var/lib/apt/lists/* || true
+          echo "=== 清理后 ==="
+          df -h /
+          df -i /
+
+      - name: 环境报告
+        run: |
+          df -h /
+          df -i /
+          df -h /mnt || true
+          free -h
+          echo "cpus: $(nproc)"
+
+      # 所有重活都搬到大盘上：runner 用户自己没有 / 顶层写权限，先建目录再 chown。
+      # TMPDIR/HOME 一起搬走很关键 —— repo/ninja/soong 的临时文件默认落在 $HOME
+      # 或 /tmp，而这两个都在小分区上。
+      - name: 把重活路径指向大分区
+        run: |
+          sudo mkdir -p /build
+          sudo chown "$(id -u):$(id -g)" /build
+          mkdir -p /build/{tmp,home,mono,source}
+          {
+            echo "TMPDIR=/build/tmp"
+            echo "TMP=/build/tmp"
+            echo "TEMP=/build/tmp"
+            echo "HOME=/build/home"
+          } >> "$GITHUB_ENV"
+          ls -ld /build
           df -h /
 
-      # -----------------------------------------------------------------------
-      # 这里原本有一个 `actions/cache@v4` 缓存整个 `android-src`（key
-      # aera-src-<branch>-v1）。它**永远不可能命中**：GitHub Actions 单仓
-      # 缓存总量上限 10 GB，而 AERA-16 源码树 76 G+，上传阶段必然失败/被跳过。
-      # 实测每次 run 都是 `Cache not found for input keys: aera-src-aera-16.0-v1`，
-      # 后面的「恢复源码树（缓存命中）」步骤在 11 次 run 里 11 次 skipped，
-      # 属于纯死代码 + 每次白跑一次缓存探测。已移除。
-      # -----------------------------------------------------------------------
+      # -------------------------------------------------------------- 工具链
+      - name: 安装宿主依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git python3 unzip xz-utils lz4 rsync
+          curl -sSL -o /usr/local/bin/repo https://storage.googleapis.com/git-repo-downloads/repo
+          chmod a+x /usr/local/bin/repo
+          git config --global user.name "AERA CI"
+          git config --global user.email "ci@users.noreply.github.com"
+          git config --global color.ui false
+          echo "HOME=$HOME TMPDIR=$TMPDIR"
+          df -h /
+          repo --version
+
+      # ------------------------------------------------------------ 单仓库
+      # 参考工程把 manifest、三大 AERA 源码树（bootable/recovery、
+      # external/lvgl、vendor/recovery 的合并版，不带 .git）和设备树都放在
+      # 一个仓库里，约 420 MB。先 checkout 到工作区再整体搬到 /build，
+      # 免得小分区被占。
+      - name: 获取参考工程（manifest + 三大源码树 + 设备树）
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.MONO_REPO }}
+          ref: ${{ inputs.device_tree_ref || 'main' }}
+          path: mono-checkout
+
+      # 本仓库自己也要 checkout 一份：ci-publish.sh / live-snapshot.py 在这里，
+      # 以及需要时用本仓库的设备树。
+      - name: 获取本仓库脚本
+        uses: actions/checkout@v4
+        with:
+          path: self
+
+      - name: 搬运参考工程到大分区
+        run: |
+          mkdir -p "$MONO"
+          cp -a "$GITHUB_WORKSPACE/mono-checkout/." "$MONO/"
+          rm -rf "$GITHUB_WORKSPACE/mono-checkout"
+          du -sh "$MONO"
+          df -h / | tail -1
+
+      # -------------------------------------------------------------- 源码
+      # 不启用 --partial-clone：参考工程的 manifest 本身已给约 100 个项目
+      # 钉了 clone-depth="1"，再叠 blob 过滤会让 repo 在物化工作树时直接失败
+      #   error.GitError: Cannot checkout platform/prebuilts/rust:
+      #                  Cannot initialize work tree for platform/prebuilts/rust
+      # （参考工程 run #6/#7 都死在这里）。clone-depth 已经足够约束体积。
+      - name: repo init
+        run: |
+          mkdir -p "$SRC"
+          cd "$SRC"
+          repo init --no-clone-bundle \
+            -u "$MANIFEST_URL" -b "${SYNC_BRANCH:-$MANIFEST_BRANCH}"
+        env:
+          SYNC_BRANCH: ${{ inputs.sync_branch }}
+
+      # bootable/recovery、external/lvgl、vendor/recovery 由单仓库覆盖，
+      # 不能让 repo 再拉一遍。
+      #
+      # 注意用 remove-project 而不是 -g/-x 组过滤：参考工程实测
+      #   #14 五个 -x 只保留最后一个（argparse 行为）
+      #   #15 该 repo 版本根本没有 -x
+      #   #16 -g 白名单只同步了 634 MB，且跳过 build/envsetup.sh
+      #      （没有 groups 属性的项目会被 -g 跳过，而 AERA 的替换仓库正好没有）
+      - name: 本地 manifest - 跳过单仓库自带项目
+        run: |
+          cd "$SRC"
+          mkdir -p .repo/local_manifests
+          cat > .repo/local_manifests/00-meizu21.xml <<'XML'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <manifest>
+            <remove-project name="android_bootable_recovery" />
+            <remove-project name="android_external_lvgl" />
+            <remove-project name="android_vendor_recovery" />
+          </manifest>
+          XML
+          ls -la .repo/local_manifests
+          echo "--- repo 可见项目数 ---"
+          repo list 2>/dev/null | wc -l
+          # 另存一份：repo init 回退会重建 .repo，把 local_manifests 冲掉
+          mkdir -p /build/tmp/localmanifests
+          cp -f .repo/local_manifests/*.xml /build/tmp/localmanifests/
+
+      # 裁剪：只删 repo 自己确实定义了的项目。
+      # 参考工程三次失败教训：
+      #   #13 remove-project 点了上游已删的 platform/cts
+      #       -> "remove-project element specifies non-existent project"
+      #   所以这里先 `repo list` 拿到真实清单，只对存在的名字生成 remove。
+      - name: 生成裁剪 manifest
+        run: |
+          cd "$SRC"
+          repo list > /build/tmp/projects.txt 2>/dev/null || true
+          echo "项目总数: $(wc -l < /build/tmp/projects.txt)"
+          {
+            echo '<?xml version="1.0" encoding="UTF-8"?>'
+            echo '<manifest>'
+            # recovery.img 完全不链接这些
+            for path in cts/ test/vts test/vti test/suite_harness \
+                        developers/build developers/samples development \
+                        tools/tradefederation tools/apksig tools/loganalysis \
+                        tools/metalava tools/netsim tools/deviceinfra \
+                        sdk/ ndk/ pdk/ \
+                        prebuilts/clang/host/darwin-x86 \
+                        prebuilts/go/darwin-x86 \
+                        prebuilts/rust \
+                        prebuilts/gradle-plugin \
+                        prebuilts/bundletool \
+                        prebuilts/vndk/v30 prebuilts/vndk/v31 \
+                        prebuilts/vndk/v32 prebuilts/vndk/v33 \
+                        prebuilts/vndk/v34 \
+                        prebuilts/android-emulator \
+                        prebuilts/qemu-kernel \
+                        kernel/prebuilts/mainline; do
+              if awk -v p="$path" '$1 == p {found=1} END{exit !found}' /build/tmp/projects.txt; then
+                echo "  <remove-project path=\"$path\" />"
+              fi
+            done
+            echo '</manifest>'
+          } > .repo/local_manifests/02-prune.xml
+          echo "--- 生成的裁剪清单 ---"
+          cat .repo/local_manifests/02-prune.xml
+          cp -f .repo/local_manifests/02-prune.xml /build/tmp/localmanifests/ 2>/dev/null || true
+
+      # repo sync 必须能 FAIL：参考工程 run #1 的重试循环把退出码吞了，
+      # 树不完整却一路往下走，最后在 lunch 处莫名其妙地失败。
       - name: 同步 AERA Recovery 源码
         run: |
-          set -e
-          mkdir -p android-src
-          cd android-src
-          # repo 官方引导脚本（镜像回退）
-          . ../.github/scripts/gh-retry.sh
-          mkdir -p "$HOME/bin"
-          if [ ! -x "$HOME/bin/repo" ]; then
-            gh-retry file \
-              https://storage.googleapis.com/git-repo-downloads/repo \
-              "$HOME/bin/repo" || \
-              curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
-            chmod a+x "$HOME/bin/repo"
+          cd "$SRC"
+          set -o pipefail
+          ok=0
+          for i in 1 2 3; do
+            echo "===== sync 第 $i 次（-j$SYNC_JOBS）====="
+            df -h / | tail -1
+            df -i / | tail -1
+            free -m | head -2
+            repo sync -c -j"$SYNC_JOBS" 2>&1 | tee /build/tmp/sync.log
+            rc=${PIPESTATUS[0]}
+            echo "第 $i 次 -> exit $rc"
+            if [ "$rc" -eq 0 ]; then ok=1; break; fi
+            grep -m5 -E 'error:|fatal:|No space left' /build/tmp/sync.log \
+              | sed 's/^/::error::sync: /' || true
+            echo "::error::sync 后磁盘: $(df -h / | tail -1)"
+            echo "::error::sync 后 inode: $(df -i / | tail -1)"
+
+            if grep -q 'Cannot initialize work tree' /build/tmp/sync.log && [ "$i" -eq 1 ]; then
+              echo "工作树物化失败：改用 partial clone 重试一次"
+              repo init --no-clone-bundle --partial-clone \
+                --clone-filter=blob:limit=10M -u "$MANIFEST_URL" -b "${SYNC_BRANCH:-$MANIFEST_BRANCH}"
+              mkdir -p .repo/local_manifests
+              cp -f /build/tmp/localmanifests/*.xml .repo/local_manifests/ 2>/dev/null || true
+              continue
+            fi
+            echo "强制重同步一次"
+            repo sync -c --force-sync -j2 2>&1 | tee /build/tmp/sync2.log || true
+            sleep 20
+          done
+          echo "===== sync 汇总 ====="
+          df -h / | tail -1
+          du -sh "$SRC" 2>/dev/null || true
+          du -sh "$SRC/.repo" 2>/dev/null || true
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::repo sync 三次均失败，最后的错误："
+            grep -m8 -E 'error|fatal|No space' /build/tmp/sync.log | sed 's/^/::error::/' || true
+            exit 1
           fi
-          export PATH="$HOME/bin:$PATH"
-          echo "== 同步前磁盘 =="
-          df -h /
-          repo init --depth=1 -u "${MANIFEST_URL}" -b "${SYNC_BRANCH}"
-          # --no-tags/--no-clone-bundle 已有；再加 --optimized-fetch 减少重复对象。
-          # 保留 -c（只取当前分支）与 --depth=1，这两条是磁盘上最有效的两个开关。
-          repo sync -c --force-sync --no-clone-bundle --no-tags --optimized-fetch \
-              -j"$(nproc)" || \
-            repo sync -c --force-sync --no-clone-bundle --no-tags -j4
-          echo "== 同步后磁盘（这一步是磁盘消耗的主要来源）=="
-          df -h /
-          du -sh . .repo 2>/dev/null || true
-          # 保留 manifest 作为溯源证据（删 .repo 前先摘出来）
-          mkdir -p ../sync-meta
-          cp -a .repo/manifests ../sync-meta/manifests 2>/dev/null || true
-          cp -a .repo/manifest.xml ../sync-meta/ 2>/dev/null || true
+          # 完整性硬断言：缺任何一项后面的 lunch 都会莫名失败
+          test -f build/envsetup.sh || { echo "::error::源码树不完整：缺 build/envsetup.sh"; exit 1; }
+          test -d bionic           || { echo "::error::源码树不完整：缺 bionic"; exit 1; }
+          test -d build/soong      || { echo "::error::源码树不完整：缺 build/soong"; exit 1; }
+          echo "源码树看起来可用"
         env:
-          SYNC_BRANCH: ${{ inputs.sync_branch || 'aera-16.0' }}
+          SYNC_BRANCH: ${{ inputs.sync_branch }}
 
-      # -----------------------------------------------------------------------
-      # 磁盘深度回收：删掉 repo 的 git 对象库。
-      #
-      # 为什么这一步是必需的，而不是「优化」：
-      #   AERA-16 的 manifest 有 989 个项目，`repo sync --depth=1` 后
-      #   /dev/root 146G 已用 138G（实测 run 47612275804 日志 :728-729），
-      #   `.repo` 里的 git 对象库与工作树几乎 1:1 各占一半。
-      #   而 recovery 的 out/ 还要 40G 量级 —— 不清出这块空间，构建必然写满磁盘，
-      #   表现就是「soong bootstrap 到一半收到 shutdown signal」（:1108-1117），
-      #   日志里连一个 ENOSPC 都不会有。
-      #
-      # 为什么删了不影响构建：
-      #   `mka recoveryimage` 全程读的是**工作树里的文件**与 Android.bp/Android.mk，
-      #   不读 git 历史。envsetup.sh 的 gettop 是 realpath，lunch/mka 都不调 git。
-      #   更直接的旁证：AOSP 官方发布的 android-*.tar 源码包**本来就不含 .git**，
-      #   用那种 tarball 构建 recovery 是社区常规做法。
-      #   唯一受影响的是「事后还想在这个目录里跑 git/repo」，而本 workflow 在
-      #   sync 之后不再需要它们（manifest 已在上一节摘到 ../sync-meta 留档）。
-      #
-      # 能回收多少：repo sync 用了 --depth=1，历史只有 1 个 commit，
-      # 所以 76 G 里绝大部分是「工作树 + 与之等量的对象库」，删对象库通常能
-      # 收回 30 G 上下 —— 这是本 workflow 里最有效的一次性腾挪。
-      #
-      # 安全阀：只在剩余空间低于阈值时才删；删之前先量体积并打印。
-      # -----------------------------------------------------------------------
-      - name: 回收 repo git 对象库（磁盘不足时）
+      # -------------------------------------------------------------- 覆盖
+      - name: 覆盖三大 AERA 源码树并安装设备树
         run: |
-          set -e
-          cd android-src
-          avail_gb=$(df -Pm / | awk 'NR==2 {printf "%d", $4/1024}')
-          echo "当前根分区可用: ${avail_gb} GB"
-          threshold_gb=65
-          if [ "${avail_gb:-0}" -ge "$threshold_gb" ]; then
-            echo "可用 ${avail_gb} GB >= ${threshold_gb} GB，保留 .repo 不动"
-            exit 0
+          cd "$SRC"
+          rm -rf bootable/recovery external/lvgl vendor/recovery "$DEVICE_DIR"
+          cp -a "$MONO/android_bootable_recovery" bootable/recovery
+          cp -a "$MONO/android_external_lvgl" external/lvgl
+          cp -a "$MONO/android_vendor_recovery" vendor/recovery
+          mkdir -p "$(dirname "$DEVICE_DIR")"
+          cp -a "$MONO/$DEVICE_DIR" "$DEVICE_DIR"
+          echo "===== 完整性检查 ====="
+          test -s "$DEVICE_DIR/prebuilt/kernel"                        && echo "kernel OK"
+          test -f "$DEVICE_DIR/recovery/root/system/etc/recovery.fstab" && echo "fstab OK"
+          test -d "$DEVICE_DIR/recovery/root/vendor/lib64"             && echo "vendor blobs OK"
+          test -f bootable/recovery/AERA_A16.sh                        && echo "recovery 源码 OK"
+          test -f vendor/recovery/AERA_A16.sh                          && echo "vendor/recovery OK"
+          test -f external/lvgl/lvgl.h                                 && echo "lvgl OK"
+          df -h / | tail -1
+
+          # 单仓库是在 Windows 上组装的（文件系统没有 exec bit），
+          # 首次提交把每个脚本都记成了 100644。参考工程 run #21 因此在 98%
+          # 处死在 bootable/recovery/prebuilt/relink.sh: Permission denied。
+          echo "===== 恢复 exec bit ====="
+          find bootable/recovery vendor/recovery external/lvgl \
+               -type f \( -name '*.sh' -o -name '*.py' \) -exec chmod +x {} + 2>/dev/null || true
+          chmod +x bootable/recovery/prebuilt/relink.sh 2>/dev/null || true
+
+          # 厂商镜像里这两个 Wi-Fi 文件是符号链接，CNSS 驱动运行时会解析；
+          # Windows 上 git symlink 关闭，仓库里存不下来，只能在这里重建。
+          echo "===== Wi-Fi 固件符号链接 ====="
+          WIFIDIR="$DEVICE_DIR/recovery/root/vendor/firmware/wlan/qca_cld/kiwi_v2"
+          if [ -d "$WIFIDIR" ]; then
+            ln -sfn /vendor/etc/wifi/kiwi_v2/WCNSS_qcom_cfg.ini "$WIFIDIR/WCNSS_qcom_cfg.ini"
+            ln -sfn /mnt/vendor/persist/kiwi_v2/wlan_mac.bin      "$WIFIDIR/wlan_mac.bin"
+            ls -la "$WIFIDIR"
           fi
-          echo "可用 ${avail_gb} GB < ${threshold_gb} GB，回收 git 对象库"
-          du -sh .repo 2>/dev/null || true
-          # repo sync 之后真正占地方的是这两处：
-          #   .repo/projects/<name>.git  —— 每个项目的实际对象库（工作树的 .git
-          #                                 是一个 gitfile，指回这里）
-          #   .repo/project-objects      —— 跨项目共享的对象库
-          du -sh .repo/projects 2>/dev/null || true
-          du -sh .repo/project-objects 2>/dev/null || true
-          rm -rf .repo/project-objects 2>/dev/null || true
-          rm -rf .repo/projects 2>/dev/null || true
-          # 工作树里的 .git（gitfile / 目录）此时已指向不存在的对象库，
-          # 留着只会让后续任何 git 调用以「不是仓库」的错误噪声出现，一并清掉。
-          # 注意只清工作树里的 .git，.repo/manifests 与 ../sync-meta 已另行保留。
-          #
-          # 残余风险（已知并接受）：极少数 Android.bp / Android.mk 的 genrule 会用
-          # `git describe` 生成版本串，那些模块在 .git 被删后会退回默认值或报错。
-          # 若真是它们导致构建失败，错误会明确指向该模块，届时改用更大磁盘的
-          # runner 即可 —— 这条路径比「磁盘写满后被静默 SIGTERM」好定位得多。
-          find . -path ./.repo -prune -o -name '.git' -print0 2>/dev/null \
-            | xargs -0 -r rm -rf 2>/dev/null || true
-          echo "== 回收后磁盘 =="
+          ls -la "$DEVICE_DIR/recovery/root/vendor/lib/modules" 2>/dev/null | head -5 || true
+          ls -la "$DEVICE_DIR/recovery/root/vendor/etc/wifi" 2>/dev/null || true
+
+          # envsetup.sh / 构建脚本会 shell out 到 git。没有 .git 会打印
+          # "fatal: not a git repository"；有空的 .git 会打印
+          # "fatal: your current branch 'master' does not have any commits yet"
+          # （参考工程 run #19），envsetup 因此落进「非设备树的依赖模式」。
+          # 打一个空提交，让所有 rev-parse/describe 都能成功。
+          for d in bootable/recovery external/lvgl vendor/recovery "$DEVICE_DIR"; do
+            if [ -d "$d" ] && [ ! -e "$d/.git" ]; then
+              git -C "$d" init -q 2>/dev/null || true
+              git -C "$d" -c user.name=ci -c user.email=ci@local \
+                commit -q --allow-empty -m overlay 2>/dev/null || true
+            fi
+          done
+          git -C bootable/recovery rev-parse --short HEAD 2>&1 | head -1
+
+      # 可选：改用本仓库的设备树（默认关，因为参考工程那份完整得多）。
+      - name: 可选 - 覆盖为本仓库设备树
+        if: ${{ inputs.use_own_device_tree }}
+        run: |
+          cd "$SRC"
+          rm -rf "$DEVICE_DIR"
+          cp -a "$GITHUB_WORKSPACE/self/$DEVICE_DIR" "$DEVICE_DIR"
+          mkdir -p "$GITHUB_WORKSPACE/ci-out/logs"
+          echo "已改为本仓库设备树；两份设备树的差异见 logs/device-tree-compare.txt"
+          diff -ru "$MONO/$DEVICE_DIR" "$DEVICE_DIR" \
+            > "$GITHUB_WORKSPACE/ci-out/logs/device-tree-compare.txt" 2>&1 || true
+          ls "$DEVICE_DIR"
+
+      # ------------------------------------------------------ 回收 + swap
+      # 参考工程 run #17：sync 成功但 145G 只剩 8G（源码 112G，其中 .repo 55G）。
+      # .repo 在 checkout 之后构建完全不读，删掉它是这里最有效的一次腾挪。
+      - name: 回收磁盘并配置 swap
+        run: |
+          cd "$SRC"
+          echo "=== 回收前 ==="
           df -h /
-          du -sh . 2>/dev/null || true
+          du -sh .repo 2>/dev/null || true
+          rm -rf .repo/project-objects .repo/projects 2>/dev/null || true
+          find .repo -maxdepth 3 -type d -name objects -exec rm -rf {} + 2>/dev/null || true
+          echo "=== 回收后 ==="
+          df -h /
           du -sh .repo 2>/dev/null || true
 
-      - name: 放置设备树
-        run: |
-          set -e
-          # repo sync 后 android-src/device/ 下只有 manifest 列出的厂商目录，
-          # 没有 meizu/，必须先建父目录，否则 cp -a 报
-          # "cannot create directory: No such file or directory"。
-          mkdir -p "android-src/$(dirname "${DEVICE_PATH}")"
-          cp -a "${DEVICE_PATH}" "android-src/${DEVICE_PATH}"
-          ls "android-src/${DEVICE_PATH}"
-
-      - name: 补齐预编译 blobs
-        env:
-          DT_REF: ${{ inputs.device_tree_ref || 'twrp-16' }}
-        run: |
-          set -e
-          cd android-src
-          # 双保险：git 索引里的 exec bit 在 checkout 后可能丢失（core.filemode=false、
-          # 归档/镜像传输等），显式 chmod 与 build-kernel.yml:207 的做法一致。
-          # 注意必须在 cd android-src 之后执行：下面正是以 ../.github/scripts/ 相对路径
-          # 调用该脚本，若在仓库根目录 chmod 同一相对路径会指向仓库的父目录而失败。
-          # 缺 exec bit 时直接执行会报 line 8: ../.github/scripts/gh-retry.sh: Permission denied (exit 126)。
-          chmod +x ../.github/scripts/gh-retry.sh
-          UP="${DEVICE_TREE_UPSTREAM}"
-          REF="${DT_REF}"
-          TMP=$(mktemp -d)
-          trap 'rm -rf "$TMP"' EXIT
-          # 用 gh-retry 克隆上游设备树（镜像回退）
-          ../.github/scripts/gh-retry.sh git "$TMP/dt" \
-            "${UP#https://github.com/}" -b "$REF"
-          UP_DT="$TMP/dt"
-          # 补齐缺失的预编译文件
-          DST="device/meizu/m2461"
-          if [ ! -f "$DST/prebuilt/kernel" ] && [ -f "$UP_DT/prebuilt/kernel" ]; then
-            mkdir -p "$DST/prebuilt"
-            cp -f "$UP_DT/prebuilt/kernel" "$DST/prebuilt/kernel"
-            echo "补齐 prebuilt/kernel"
-          fi
-          # 递归补齐 recovery/root 下的二进制 blobs（保留本仓库已有的文本文件）
-          if [ -d "$UP_DT/recovery/root" ]; then
-            ( cd "$UP_DT/recovery/root" && find . -type f ) | while read -r f; do
-              rel="${f#./}"
-              if [ ! -f "$DST/recovery/root/$rel" ]; then
-                mkdir -p "$DST/recovery/root/$(dirname "$rel")"
-                cp -f "$UP_DT/recovery/root/$rel" "$DST/recovery/root/$rel"
-              fi
-            done
-          fi
-          echo "== prebuilt/kernel =="
-          ls -l "$DST/prebuilt/kernel" 2>/dev/null || echo "::warning::prebuilt/kernel 仍缺失"
-          echo "== recovery/root 关键文件 =="
-          ls -l "$DST/recovery/root/system/etc/twrp.flags" \
-                "$DST/recovery/root/system/bin/busybox" 2>/dev/null || true
-
-      # 托管 runner 资源防护。
-      #
-      # 失败史逐代排除（每一代都是被上一代掩盖的真因）：
-      #   1) run 47583201696：`Invalid lunch combo: twrp_m2461-eng` —— 两段式
-      #      lunch 已被 Android 13+ 移除，自适应 lunch 已修。
-      #   2) run 47586563549 / 47592950196 / 47612275804：注释曾归因为
-      #      「ubuntu-22.04 只有 2 核 / 7 GB，OOM killer 杀进程」。实测证伪
-      #      （nproc=4、Mem 15Gi、available 14Gi），可见的瓶颈当时确实是磁盘：
-      #      repo sync 后 /dev/root 146G 已用 138G，只剩 7.4G（95%）。
-      #   3) run 47949287430（本轮）：磁盘已彻底解决 —— sync 前清掉 27G 预装
-      #      工具链、sync 后再回收 .repo 对象库 18G，构建前仍有 47G 可用
-      #      （原为 7.4G）。但仍在 soong bootstrap 收尾处被 SIGTERM。
-      #      ci-live 三份快照给出决定性数据（04-live/47949287430/）：
-      #        00:15:31  Mem available 14751 / Swap 8192 用 14
-      #        00:19:34  Mem available  1445 / Swap 8192 用 6195
-      #        00:24:39  Mem available  1009 / Swap 8192 用 8149
-      #      即工作集 ≈ 14.4G(RAM) + 8.1G(swap) ≈ 22.5G，把 16G RAM 与 8G 磁盘
-      #      swap 全部吃满，之后 14 分钟纯抖动，VM 失去响应被基础设施收工。
-      #      峰值来自 soong_build 解析整棵树自身的堆，不是并行编译进程。
-      #
-      # 对策：用 **zram**（压缩内存块设备）承载 swap，而不是继续堆磁盘 swap。
-      #   根分区只剩几十 G，磁盘 swap 既要占空间、页访问又是毫秒级；一旦打满
-      #   就连续抖动，把 VM 拖到不响应（这正是「收到 shutdown signal」的成因）。
-      #   zram 的页访问是内存速度，zstd 典型 3:1，16G 的 zram 只需 ~5.5G 物理
-      #   内存即可容纳 16G 换出页 —— 等效把可用内存从 16G 抬到 ~26G，且不占磁盘。
-      #   按实测 22.5G 峰值反算：换出 16G 到 zram（占 5.5G RAM），常驻 6.5G，
-      #   合计 12G < 16G，留出了余量（原来的 8G 磁盘 swap 只能换出 8G，
-      #   常驻仍需 14.5G，刚好把 RAM 挤满后开始连续抖动）。
-      #   磁盘 swap 只在 zram 不可用时才补到 8G 当主力；zram 正常时保留镜像自带
-      #   的 3G 做溢出即可，省下的 5G 让给 out/（构建前可用 47G → 52G）。
-      - name: 内存扩展（zram 主用 + 磁盘 swap 兜底）
-        run: |
-          set -e
-          echo "== 配置前 =="
+          # swap 用 **16G 磁盘 swap**，不是 8G：参考工程 run #19 在 soong
+          # bootstrap 99% 处被杀时只剩 936 MB 内存，8G 不够。
+          # 先 swapoff 掉镜像自带的那 3G /swapfile（它一直占着却不解决问题），
+          # 重建一个 16G 的。
+          echo "=== swap 配置前 ==="
           free -h
-          echo "nproc=$(nproc)"
           swapon --show || true
-
-          # ---- 1) zram：压缩内存 swap（主力）----
-          zram_ok=0
-          sudo modprobe zstd 2>/dev/null || true
-          if sudo modprobe zram 2>/dev/null || [ -e /dev/zram0 ]; then
-            # 复用前先复位：镜像里可能已有 zram 设备在用，直接 --find 会 "device in use"
-            for d in /dev/zram*; do
-              [ -e "$d" ] || continue
-              sudo swapoff "$d" 2>/dev/null || true
-              sudo zramctl --reset "$d" 2>/dev/null || true
-            done
-            # zstd 压缩率最好（约 3:1）；util-linux < 2.36 不支持 --algorithm，
-            # 或者内核没编 zstd 时退回 lz4（约 2:1），再不行就放弃 zram。
-            for algo in zstd lz4; do
-              if zdev=$(sudo zramctl --find --size 16G --algorithm "$algo" 2>/dev/null); then
-                if sudo mkswap "$zdev" >/dev/null 2>&1 &&
-                   sudo swapon --priority 100 "$zdev" 2>/dev/null; then
-                  zram_ok=1
-                  echo "zram 已启用：$zdev 16G $algo priority=100"
-                  break
-                fi
-                sudo zramctl --reset "$zdev" 2>/dev/null || true
-              fi
-            done
-          fi
-          if [ "$zram_ok" -ne 1 ]; then
-            echo "::warning::zram 不可用，本次退回纯磁盘 swap"
-          fi
-
-          # zram 场景的标准内核调参：尽早换出到压缩设备、减小单次 I/O 粒度。
-          # 失败一律忽略（老内核可能没有这些接口），不影响构建。
+          sudo swapoff -a 2>/dev/null || true
+          sudo rm -f /swapfile /swapfile2 2>/dev/null || true
+          sudo fallocate -l 16G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=16384 status=none
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile >/dev/null
+          sudo swapon /swapfile
+          # zram 场景无关的常规调参，失败忽略
           echo 100 | sudo tee /proc/sys/vm/swappiness  >/dev/null 2>&1 || true
           echo 0   | sudo tee /proc/sys/vm/page-cluster >/dev/null 2>&1 || true
-
-          # ---- 2) 磁盘 swap：zram 可用时只兜底 3G，不可用时补到 8G ----
-          # 只统计**非 zram** 设备：free -m 的 Swap 总量已含 zram，不能直接拿来比。
-          disk_swap_mb=$(swapon --show=NAME,SIZE --noheadings --bytes 2>/dev/null \
-            | awk '$1 !~ /zram/ {s += $2} END {printf "%d", s / 1048576}')
-          echo "当前磁盘 swap: ${disk_swap_mb:-0} MB"
-          # 镜像自带 3G /swapfile，实测 free -m 报 3071 MB（少 1 MB 是取整），
-          # 阈值取 3000 避免为 1 MB 的差额去建一个 1 MB 的 swapfile。
-          want_mb=3000
-          [ "$zram_ok" -eq 1 ] || want_mb=8192
-          if [ "${disk_swap_mb:-0}" -lt "$want_mb" ]; then
-            add_mb=$(( want_mb - disk_swap_mb ))
-            echo "补充 ${add_mb} MB 磁盘 swap 到 /swapfile2"
-            echo "== 补 swap 前磁盘 =="
-            df -h /
-            # 先确认磁盘真有余量再加，避免「为救内存先撑爆磁盘」
-            avail_mb=$(df -Pm / | awk 'NR==2 {print $4}')
-            if [ "${avail_mb:-0}" -lt $(( add_mb + 8192 )) ]; then
-              echo "::warning::磁盘仅剩 ${avail_mb} MB，跳过补磁盘 swap"
-            else
-              sudo swapoff /swapfile2 2>/dev/null || true
-              rm -f /swapfile2 2>/dev/null || true
-              sudo fallocate -l "${add_mb}M" /swapfile2 \
-                || sudo dd if=/dev/zero of=/swapfile2 bs=1M count="$add_mb" status=none
-              sudo chmod 600 /swapfile2
-              sudo mkswap /swapfile2 >/dev/null
-              sudo swapon /swapfile2
-            fi
-          else
-            echo "磁盘 swap 已达 ${disk_swap_mb} MB，无需补充"
-          fi
-          echo "== 配置后磁盘 =="
-          df -h /
-          echo "== 配置后内存 =="
+          echo "=== swap 配置后 ==="
           free -h
           swapon --show || true
+          df -h /
 
-      # 构建前的磁盘硬闸门。
-      # 没有这一条，一旦磁盘不够，失败会以「runner 收到 shutdown signal」的形式
-      # 出现在 3 分钟后，日志里一个 ENOSPC 都没有（实测如此），排查成本极高。
-      # 有了这一条，失败立刻以「磁盘余量不足」的明确结论出现，并且附带 du 明细。
+      # 构建前磁盘闸门：没有它，磁盘不足会以「runner 收到 shutdown signal」
+      # 的形式在 3 分钟后出现，日志里一个 ENOSPC 都没有，排查成本极高。
       - name: 构建前磁盘闸门
         run: |
-          set -e
           echo "== 磁盘现状 =="
           df -h /
           avail_gb=$(df -Pm / | awk 'NR==2 {printf "%d", $4/1024}')
           echo "根分区可用: ${avail_gb} GB"
-          echo "== 各目录占用 =="
-          du -sh android-src android-src/.repo android-src/out 2>/dev/null || true
-          # AOSP recovery 的 out/ 实测需要 30-45 G（soong + 编译产物 + 镜像），
-          # 取 40 G 作为下限；低于它直接判死，不再浪费 20 分钟去撞墙。
+          du -sh "$SRC" "$SRC/.repo" "$SRC/out" 2>/dev/null || true
           need_gb=40
           if [ "${avail_gb:-0}" -lt "$need_gb" ]; then
             echo "::error::磁盘余量不足：可用 ${avail_gb} GB < 需求 ${need_gb} GB"
-            echo "  146G 根分区装不下「AERA 源码树 + out/」，需要更大的 runner 磁盘"
-            echo "  或进一步裁剪 manifest 项目"
             exit 1
           fi
           echo "磁盘余量满足构建需求（${avail_gb} GB >= ${need_gb} GB）"
 
+      # ---------------------------------------------------------------- 构建
       - name: 构建 recoveryimage
         env:
-          # 允许手动 dispatch 时指定 release 段；留空则走下面的自动探测。
-          TARGET_RELEASE: ${{ inputs.target_release }}
-          # 周期外推要往 ci-live 分支 PUT 快照；permissions.contents=write 已具备。
-          # GITHUB_REPOSITORY / GITHUB_RUN_ID / GITHUB_SHA 是 Actions 内置变量，无需声明。
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SYNC_BRANCH: ${{ inputs.sync_branch }}
         run: |
-          set -e
-          cd android-src
-          # CCACHE 在这里是纯负担：缓存目录在本次 runner 的工作区里，
-          # run 结束即销毁，跨 run 零命中；而它会把每个编译产物再复制一份，
-          # 在只剩个位数 GB 的磁盘上等于凭空多占 5~10 G。故显式关闭。
-          export USE_CCACHE=0
-          export CCACHE_DISABLE=1
+          cd "$SRC"
+          export TMPDIR=/build/tmp
+          mkdir -p "$TMPDIR"
           export LC_ALL=C
 
-          # envsetup.sh 提供 lunch / mka / get_build_var / list_products 等函数，
-          # 必须在当前 shell source（后面所有探测与编译都依赖这些函数）。
+          # 绝不能把 mka 管道给 tail：参考工程 run #17/#18 都是这样死的 ——
+          # 磁盘 61G 空闲、内存 7.1G、swap 2.9G 全部健康却收到 exit 143
+          # (SIGTERM)，而且管道把每一行进度都吞了，死时什么都看不到。
+          # 正确做法：写文件 + 独立 watchdog 每 60 秒往 stdout 打一行，
+          # 结束时再打印日志尾部。
           source build/envsetup.sh
+          lunch "$LUNCH_TARGET"
+          get_build_var TARGET_PRODUCT || true
+          get_build_var TARGET_BUILD_VARIANT || true
 
-          # ------------------------------------------------------------------
-          # lunch 组合自适应（替代原先的两段式 "${LUNCH_TARGET}-eng"）
-          #
-          # 失败证据（run 47583201696 第 10 步）：
-          #   Invalid lunch combo: twrp_m2461-eng
-          #   Valid combos must be of the form <product>-<release>-<variant>
-          #
-          # 根因（已核对 AERA 的 build/envsetup.sh:582-627 源码）：lunch() 用
-          # IFS="-" 把单参数切成 product/release/variant 三段，只要缺一段就落到
-          # "Invalid lunch combo" 分支 return 1。Android 13 起两段式
-          # <product>-<variant> 已被移除，必须给 release 段。
-          #
-          # release 名不能写死：它随 Android 版本换代（android-16.0.0_r1 的
-          # build/release/release_configs/ 是 ap2a/ap3a/ap4a/bp1a/bp2a，
-          # trunk_staging 只在部分主干分支存在）。因此这里按
-          # 「env 显式指定 → 已知候选 → 从源码树自动探测」的顺序逐个尝试。
-          # ------------------------------------------------------------------
-          # 先取出外部指定值再从环境里清掉：TARGET_RELEASE 是 Android build
-          # 系统自己的变量（lunch 结束时会 export 它），提前留在环境里会干扰
-          # _get_build_var_cached / COMMON_LUNCH_CHOICES 的探测，故只保留本地副本。
-          REQ_RELEASE="${TARGET_RELEASE:-}"
-          unset TARGET_RELEASE
-
-          RELEASES=()
-          if [ -n "$REQ_RELEASE" ]; then
-            RELEASES+=("$REQ_RELEASE")
-          fi
-          # 候选一 bp2a：来自 AERA 自身 lunch() 的缺省值（build/envsetup.sh:612
-          # 的 `release=bp2a`）与其官方 manifest README 的 `lunch twrp_dodge-bp2a-eng`；
-          # 候选二 trunk_staging：AOSP 主干分支的通用后备名。
-          for r in bp2a trunk_staging; do
-            if [ "$r" != "$REQ_RELEASE" ]; then
-              RELEASES+=("$r")
-            fi
-          done
-          # 候选三：build/release/release_configs/*.textproto（Android 13+ 的权威来源），
-          # 排除 eng/root/user/userdebug 这类构建变体名（它们不是 release）。
-          if [ -d build/release/release_configs ]; then
-            for f in build/release/release_configs/*.textproto; do
-              if [ ! -e "$f" ]; then continue; fi
-              r="$(basename "$f" .textproto)"
-              case "$r" in eng|root|user|userdebug) continue ;; esac
-              case " ${RELEASES[*]} " in *" $r "*) continue ;; esac
-              RELEASES+=("$r")
-            done
-          fi
-          # 候选四：build/release/release_config_map.mk 里的显式映射（旧版布局）。
-          if [ -f build/release/release_config_map.mk ]; then
-            for r in $(grep -oE '[A-Za-z_][A-Za-z0-9_]*:' build/release/release_config_map.mk 2>/dev/null | tr -d ':' | sort -u); do
-              case "$r" in eng|root|user|userdebug) continue ;; esac
-              case " ${RELEASES[*]} " in *" $r "*) continue ;; esac
-              RELEASES+=("$r")
-            done
-          fi
-
-          # 逐一尝试三段式组合；lunch 必须在当前 shell 执行（它要 export 环境）。
-          LUNCH_OK=0
-          LUNCH_USED=""
-          for r in "${RELEASES[@]}"; do
-            combo="${LUNCH_TARGET}-${r}-eng"
-            echo "尝试 lunch ${combo}"
-            set +e
-            lunch "$combo"
-            rc=$?
-            set -e
-            if [ "$rc" -eq 0 ]; then
-              LUNCH_OK=1
-              LUNCH_USED="$combo"
-              echo "lunch 成功：${combo}"
-              break
-            fi
-            echo "::warning::lunch ${combo} 失败（exit ${rc}），尝试下一个候选"
-          done
-
-          # 全部失败：把探测到的候选与源码树实况整段打印出来，便于下次一眼定位。
-          if [ "$LUNCH_OK" -ne 1 ]; then
-            echo "::group::lunch 组合探测结果（全部候选均失败）"
-            echo "LUNCH_TARGET=${LUNCH_TARGET}"
-            echo "REQ_RELEASE=${REQ_RELEASE:-<未指定>}"
-            echo
-            echo "== 已尝试的组合 =="
-            for r in "${RELEASES[@]}"; do echo "  ${LUNCH_TARGET}-${r}-eng"; done
-            echo
-            echo "== build/release/release_configs =="
-            ls -1 build/release/release_configs 2>/dev/null || echo "(目录不存在)"
-            echo
-            echo "== build/release/release_config_map.mk =="
-            if [ -f build/release/release_config_map.mk ]; then
-              cat build/release/release_config_map.mk
-            else
-              echo "(文件不存在)"
-            fi
-            echo
-            echo "== out/target/product =="
-            ls -1 out/target/product 2>/dev/null || echo "(空)"
-            echo
-            echo "== lunch --help =="
-            lunch --help 2>&1 | head -60 || true
-            echo
-            echo "== list_products（若存在）=="
-            if type list_products >/dev/null 2>&1; then
-              list_products 2>&1 | head -40 || true
-            else
-              echo "(无该函数)"
-            fi
-            echo "::endgroup::"
-            echo "::error::lunch 全部候选失败：${LUNCH_TARGET}-<release>-eng；可用 release 见上方 ::group:: 输出"
-            exit 1
-          fi
-          echo "最终 lunch 组合：${LUNCH_USED}"
-
-          # 资源采样（后台每 10 秒）：runner 失联后日志 blob 会直接 BlobNotFound，
-          # 工作区采样是唯一能证明/排除 OOM 的证据。同时记 df —— 「磁盘写满」
-          # 与「OOM」在 check-run annotation 上是同一句话，无法区分。
-          # 只落**原始文本**，不做任何解析/判断：死前采样越哑越可信（解析逻辑
-          # 本身可能有错，还会掩盖字段变化）。N1（swap 到底有没有生效）的判据
-          # 就藏在 free -m 的 "Swap: total" 与 swapon --show 里，取值解释见报告。
-          MEMLOG=../build-mem.log
-          ( i=0; while :; do
-              echo "== $(date -u +%H:%M:%S) =="
-              free -m
-              swapon --show 2>/dev/null || true
-              df -h /
-              # du 要全树遍历：out/ 到几十 G 时单次要几分钟，还会和 ninja 抢 IO。
-              # 每 180 次迭代（约 30 分钟）才算一次，靠 df 画趋势已经够。
-              if [ $((i % 180)) -eq 0 ]; then
-                du -sh out 2>/dev/null || true
-              fi
-              i=$((i + 1))
-              sleep 10
-            done ) > "$MEMLOG" 2>&1 &
-          MEMPID=$!
-
-          # 周期外推（构建刚开始推一份 + 之后每 5 分钟一份）：把资源快照
-          # PUT 到 ci-live 分支。只在 runner 被硬杀时才有价值 —— 那种情况下
-          # build-mem.log 与 ci-out/ 一起消失（实测 run 47586563549 /
-          # 47592950196 的 ci-artifacts 目录连 STATUS.txt 都没有）。
-          # n=1 立即推：N1 只需任意一份快照即可判定（swap 是否存在是静态事实），
-          # 早推一份顺带证明「快照链路本身能不能用」。
-          ( n=0; while :; do
-              n=$((n + 1))
-              if [ "$n" -ne 1 ] && [ $((n % 5)) -ne 0 ]; then
-                sleep 60
-                continue
-              fi
-              { echo "== free -m =="; free -m
-                echo "== swapon --show =="; swapon --show 2>/dev/null || true
-                echo "== df -h / =="; df -h /
-                # du 在 out/ 有几十 G 时要跑几分钟，还会和构建抢 IO：
-                # 只在每 3 次外推（约 15 分钟）时做一次，df 已经能画出磁盘趋势
-                if [ $((n % 15)) -eq 0 ]; then
-                  echo "== du out =="; du -sh out 2>/dev/null || true
-                fi
-              } > ../live-snap.txt 2>&1
-              python3 ../.github/scripts/live-snapshot.py \
-                ../live-snap.txt "$(date -u +%H%M%S)" || true
+          # 4 vCPU / 16 GB：默认并行度必崩（参考工程 #17~#19 连续被杀）。
+          # #20 用 -j2 全程跑完且退出时还剩 14.9 GB，说明 -j2 过于保守；
+          # -j3 既用上了余量又不至于回到 OOM。
+          export SOONG_UI_JOB_LIMIT=3
+          set +e
+          mka -j3 adbd recoveryimage > /build/build.log 2>&1 &
+          BUILD_PID=$!
+          (
+            while kill -0 "$BUILD_PID" 2>/dev/null; do
               sleep 60
-            done ) >> ../live-snap.log 2>&1 &
-          LIVEPID=$!
+              echo "[watchdog $(date -u +%T)] disk=$(df -h / | awk 'NR==2{print $4}') mem=$(free -m | awk '/Mem:/{print $7"MB avail"}') swap=$(free -m | awk '/Swap:/{print $4"MB free"}') out=$(du -sh "$SRC/out" 2>/dev/null | cut -f1)"
+              tail -2 /build/build.log
+            done
+          ) &
+          WD=$!
+          wait "$BUILD_PID"
+          rc=$?
+          kill "$WD" 2>/dev/null || true
+          set -e
+          echo "===== 构建日志最后 200 行 ====="
+          tail -200 /build/build.log
+          echo "[final] rc=$rc disk=$(df -h / | awk 'NR==2{print $4}') mem=$(free -m | awk '/Mem:/{print $7"MB avail"}')"
+          exit $rc
 
-          # 两个后台进程都要 kill：漏掉任何一个，step 会挂到 timeout-minutes
-          # ${LIVEPID:-} 而不是 $LIVEPID：万一在 LIVEPID 赋值前就退出，
-          # 裸 $LIVEPID 在 set -u 下会让 trap 自己报 unbound variable 并改写退出码。
-          trap 'kill "$MEMPID" ${LIVEPID:-} 2>/dev/null || true' EXIT
-
-          # 并行度显式限制：runner 是 4 vCPU / 16 GB。soong 的默认并行度是
-          # NumCPU()+2 = 6（ui/build/config.go:245），这里给 -j4 让行为可预期。
-          # 但真正的内存闸门不是 -j，而是 HighmemParallel()：totalRAM <= 16 GiB
-          # 时它硬限为 1 个 highmem 进程，-j 动不了它。
-          mka -j"$(nproc)" recoveryimage
-          echo "== 产物 =="
-          ls -l out/target/product/m2461/recovery.img || \
-            ls -l out/target/product/*/recovery.img
-          kill "$MEMPID" ${LIVEPID:-} 2>/dev/null || true
-          echo "== 构建期内存采样（灰显示最后 20 条）=="
-          tail -20 "$MEMLOG" || true
+      # -------------------------------------------------------------- 产物
+      - name: 收集产物
+        if: always()
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/artefacts" "$GITHUB_WORKSPACE/ci-out/logs"
+          OUT="$SRC/out/target/product/m2461"
+          cp -v "$OUT/recovery.img" "$GITHUB_WORKSPACE/artefacts/" 2>/dev/null || true
+          cp -v "$OUT/adbd" "$GITHUB_WORKSPACE/artefacts/" 2>/dev/null || true
+          ls -la "$GITHUB_WORKSPACE/artefacts" || true
+          if [ -f "$GITHUB_WORKSPACE/artefacts/recovery.img" ]; then
+            ( cd "$GITHUB_WORKSPACE/artefacts" && sha256sum recovery.img > recovery.img.sha256 )
+            du -h "$GITHUB_WORKSPACE/artefacts/recovery.img"
+          fi
+          # 完整构建日志：API 只能在 job 结束后下载日志，而构件在被硬杀时仍存在
+          cp -f /build/build.log "$GITHUB_WORKSPACE/ci-out/logs/build.log" 2>/dev/null || true
+          tail -c $((8*1024*1024)) /build/build.log > "$GITHUB_WORKSPACE/ci-out/logs/build.tail.log" 2>/dev/null || true
+          cp -f /build/tmp/sync.log "$GITHUB_WORKSPACE/ci-out/logs/sync.log" 2>/dev/null || true
+          { echo "== df -h =="; df -h; echo; echo "== free -h =="; free -h; } \
+            > "$GITHUB_WORKSPACE/ci-out/logs/resource-snapshot.txt" 2>&1 || true
+          du -sh "$SRC" "$SRC/out" "$SRC/.repo" 2>/dev/null \
+            > "$GITHUB_WORKSPACE/ci-out/logs/du-snapshot.txt" || true
 
       - name: 上传 recovery 构件
-        run: |
-          set -e
-          cd android-src
-          IMG=$(find out/target/product -name recovery.img | head -1)
-          test -n "$IMG" || { echo "::error::未找到 recovery.img"; exit 1; }
-          mkdir -p ../dist
-          cp -f "$IMG" "../dist/recovery-${SHORT_SHA}.img"
-          ( cd ../dist && sha256sum "recovery-${SHORT_SHA}.img" > "recovery-${SHORT_SHA}.img.sha256" )
-          ls -l ../dist
-        env:
-          SHORT_SHA: ${{ steps.names.outputs.short_sha }}
-
-      - name: 上传构件
+        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: recovery-${{ steps.names.outputs.short_sha }}
-          path: dist/recovery-*.img*
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: 发布 Release（需显式开启）
-        if: ${{ inputs.publish_release }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: recovery-r${{ steps.names.outputs.date }}-${{ steps.names.outputs.short_sha }}
-          name: Recovery ${{ steps.names.outputs.short_sha }}
-          body: |
-            魅族 21（M2461）AERA/TWRP recovery 镜像。
-
-            刷入（fastboot）：
-            ```
-            fastboot flash recovery_a recovery-${{ steps.names.outputs.short_sha }}.img
-            fastboot flash recovery_b recovery-${{ steps.names.outputs.short_sha }}.img
-            ```
-
-            刷机前请备份原 recovery 分区，操作风险自担。
-          files: dist/recovery-*.img
+          name: recovery-image-${{ github.run_number }}
+          path: ${{ github.workspace }}/artefacts/
+          retention-days: 30
 
       - name: 失败时上传日志
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: recovery-build-logs-${{ steps.names.outputs.short_sha }}
-          path: |
-            android-src/out/error.log
-            android-src/out/soong.log
-            android-src/out/*.log
+          name: recovery-logs-${{ github.run_number }}
+          path: ${{ github.workspace }}/ci-out/logs/
+          retention-days: 14
           if-no-files-found: ignore
-          retention-days: 7
 
-      # 收集产物与日志并提交回 ci-artifacts 分支，供仓库维护者无需 token 读取
-      - name: 汇总产物与日志
-        if: always()
-        run: |
-          mkdir -p ci-out/logs
-          cp -f dist/recovery-*.img* ci-out/ 2>/dev/null || true
-          cp -f android-src/out/error.log ci-out/logs/ 2>/dev/null || true
-          cp -f android-src/out/soong.log ci-out/logs/ 2>/dev/null || true
-          cp -f android-src/out/*.log ci-out/logs/ 2>/dev/null || true
-          # recovery 日志可能在 soong/ 下
-          find android-src/out -maxdepth 3 -name '*.log' -exec cp -f {} ci-out/logs/ \; 2>/dev/null || true
-          # 内存采样日志（由「构建 recoveryimage」步骤后台写入）：runner 失联时
-          # 这段是唯一能证明/排除 OOM 的证据，务必一并带上。
-          cp -f build-mem.log ci-out/logs/ 2>/dev/null || true
-          # 周期外推的执行日志：证明「外推到底成没成」，否则 ci-live 空着也不知道原因
-          cp -f live-snap.log ci-out/logs/ 2>/dev/null || true
-          # 大文件（soong trace / verbose log）**限体积复制**：
-          #   - build.trace.gz 在完整 AOSP 构建里可达数百 MB，ci-publish.sh 的
-          #     50 MB 上限会把它整个跳过，还会让 dist 传输变慢；
-          #   - 这两个文件的价值在「死前最后几分钟」，截断头部即可，不需要全量。
-          # 因此：< 32 MB 全量拷；>= 32 MB 只拷尾部 8 MB 并记一行说明。
-          copy_bounded() {
-            src="$1"; dst="$2"; cap=$((32 * 1024 * 1024)); tail_bytes=$((8 * 1024 * 1024))
-            [ -f "$src" ] || return 0
-            sz=$(stat -c %s "$src" 2>/dev/null || echo 0)
-            if [ "${sz:-0}" -le "$cap" ]; then
-              cp -f "$src" "$dst" 2>/dev/null || true
-              echo "$(basename "$src") ${sz} B -> 全量" >> ci-out/logs/large-files.txt
-            else
-              tail -c "$tail_bytes" "$src" > "$dst" 2>/dev/null || true
-              echo "$(basename "$src") ${sz} B -> 仅尾部 ${tail_bytes} B" >> ci-out/logs/large-files.txt
-            fi
-          }
-          copy_bounded android-src/out/build.trace.gz ci-out/logs/build.trace.gz
-          copy_bounded android-src/out/verbose.log.gz ci-out/logs/verbose.log.gz
-          # 直接证明 P0-3 是否生效：soong 在 preProductConfigSetup 里会打印
-          # 真实并行度与 highmem 池深度（cmd/soong_ui/main.go:283-285）。
-          grep -h Parallelism android-src/out/soong.log >> ci-out/logs/soong-parallelism.txt 2>/dev/null || true
-          # 三项体积快照：源码树 / out / .repo 一直是「未测得」，补上才算有数据。
-          # 注意写到**独立文件**：下面 resource-snapshot.txt 用的是 '>'（覆盖），
-          # 若这里也 append 到同一文件会在下一行被整体覆盖掉。
-          du -sh android-src android-src/out android-src/.repo 2>/dev/null \
-            > ci-out/logs/du-snapshot.txt || true
-          # 磁盘余量快照：AOSP 的 out/ 极易撑爆托管 runner 的磁盘，
-          # 与 OOM 一样会让构建中途死掉，这里留一份落盘记录。
-          { echo "== df -h =="; df -h; echo; echo "== free -h =="; free -h; echo; echo "== du out =="; du -sh android-src/out 2>/dev/null || true; } \
-            > ci-out/logs/resource-snapshot.txt 2>&1 || true
-          ls -la ci-out/ ci-out/logs/ 2>/dev/null | head -40
+      - name: 发布 Release（需显式开启）
+        if: ${{ success() && inputs.publish_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: recovery-r${{ steps.names.outputs.date }}-${{ steps.names.outputs.short_sha }}
+          name: AERA Recovery M2461 ${{ steps.names.outputs.short_sha }}
+          prerelease: true
+          files: |
+            artefacts/recovery.img
+            artefacts/recovery.img.sha256
+          body: |
+            AERA Recovery (aera-16.0) for Meizu 21 / M2461
 
+            - manifest: `${{ env.MANIFEST_URL }}` (main)
+            - device tree: `${{ inputs.device_tree_ref || 'main' }}`
+            - commit: `${{ github.sha }}`
+
+            刷入：
+            ```
+            fastboot flash recovery_a recovery.img
+            fastboot flash recovery_b recovery.img
+            ```
+
+      # 无 token 也能取产物：ci-artifacts 分支上的文件可以直接 raw 读。
       - name: 发布到 ci-artifacts 分支
         if: always()
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          chmod +x .github/scripts/ci-publish.sh
-          .github/scripts/ci-publish.sh ci-out \
+          mkdir -p "$GITHUB_WORKSPACE/ci-out"
+          cp -f "$GITHUB_WORKSPACE"/artefacts/* "$GITHUB_WORKSPACE/ci-out/" 2>/dev/null || true
+          ls -la "$GITHUB_WORKSPACE/ci-out" "$GITHUB_WORKSPACE/ci-out/logs" 2>/dev/null | head -40
+          chmod +x "$GITHUB_WORKSPACE/self/.github/scripts/ci-publish.sh"
+          "$GITHUB_WORKSPACE/self/.github/scripts/ci-publish.sh" "$GITHUB_WORKSPACE/ci-out" \
             "04-recovery" "${{ github.run_id }}" "${{ job.status }}"
