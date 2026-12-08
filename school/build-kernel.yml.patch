@@ -1,7 +1,18 @@
-diff --git a/.github/workflows/build-kernel.yml b/.github/workflows/build-kernel.yml
---- a/.github/workflows/build-kernel.yml
-+++ b/.github/workflows/build-kernel.yml
-@@ -423,17 +423,61 @@
+﻿git.exe : warning: in the working copy of 'C:\Users\admin\MEIZU\logs\base\build-kernel.yml', LF will be replaced by CRL
+F the next time Git touches it
+所在位置 行:3 字符: 1
++ & $g --no-pager diff --no-index --no-color -- 'C:\Users\admin\MEIZU\l ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: in the... Git touches it:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+warning: in the working copy of 'C:\Users\admin\MEIZU\repo\.github\workflows\build-kernel.yml', LF will be replaced by 
+CRLF the next time Git touches it
+diff --git "a/C:\\Users\\admin\\MEIZU\\logs\\base\\build-kernel.yml" "b/C:\\Users\\admin\\MEIZU\\repo\\.github\\workflows\\build-kernel.yml"
+index eacd75e..df8d551 100644
+--- "a/C:\\Users\\admin\\MEIZU\\logs\\base\\build-kernel.yml"
++++ "b/C:\\Users\\admin\\MEIZU\\repo\\.github\\workflows\\build-kernel.yml"
+@@ -423,17 +423,61 @@ jobs:
                echo "::error::CONFIG_KSU=m：KernelSU 被编成模块而非内建，Image 中不会有 SU"
                exit 1
              fi

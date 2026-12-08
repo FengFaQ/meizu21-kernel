@@ -13,6 +13,25 @@
 | [04-本机环境与访问通道.md](04-本机环境与访问通道.md) | 本机工具链、网络通道、凭据实况 |
 | [05-教训清单.md](05-教训清单.md) | 踩过的坑，逐条可复用 |
 | [06-修复落地说明.md](06-修复落地说明.md) | 补丁、应用方式、验证结果、预期观察点 |
+| [07-recovery内存上限与参考工程配方.md](07-recovery内存上限与参考工程配方.md) | 修好磁盘后暴露的第二层（内存）与参考工程配方，**含成功 run 的完整记录** |
+
+## 现状（2026-12-08）
+
+| 工作流 | 状态 | 关键 run | 产物 |
+| --- | --- | --- | --- |
+| `01 · 内核编译（AK3，多 SU 变体）` | ✅ **success** | `47949287356`（commit `29d8eb18`） | 四变体各 13 个文件在 `ci-artifacts/01-kernel-*/47949287356-success/` |
+| `04 · AERA/TWRP Recovery 编译` | ✅ **success** | `47964822391`（commit `f84dc676`） | `dist` 分支 `recovery.img.gz` 57437660 B（→ 100 MiB） |
+
+recovery 取产物（免 token）：
+
+```bash
+curl -L -O https://raw.githubusercontent.com/FengFaQ/meizu21-kernel/dist/recovery.img.gz
+gunzip recovery.img.gz
+# sha256 = aa44ce15c1a8964e7038077cf5d647cc3cead7fbde7fefcb60e43a72aef059fa
+fastboot flash recovery_a recovery.img
+fastboot flash recovery_b recovery.img
+```
+
 
 ## 一句话结论
 
@@ -20,8 +39,19 @@
   **在任何内核树上都不存在的文件** `out/drivers/kernelsu/kernelsu.o`（composite object
   被 kbuild 展开进 `built-in.a`，磁盘上不落该文件）。stock 变体因跳过该断言而通过，
   三个 SU 变体全红。**这是假阳性断言，不是集成失败。**
-- **04 recovery 链**：既有的「runner 内存不足 / OOM」判断是**错的**。实测
-  `Mem available 14 GB`、`nproc=4`。真正死因是**磁盘**：`repo sync` 后
-  `/dev/root 146G` 已用 `138G`，只剩 `7.4G`（95%），soong bootstrap 到 130/131 就被
-  shutdown 信号打断。同时 `actions/cache` 缓存 76 GB 源码树**永远不可能命中**
-  （单仓缓存上限 10 GB），而 8 GB swap 步骤因镜像自带 3 GB `/swapfile` 而**从未执行过**。
+- **04 recovery 链**：既有判断错了两次。
+  1. 「runner 内存不足 / OOM」→ 实测 `Mem available 14 GB`、`nproc=4`。
+     第一层真因是**磁盘**：`repo sync` 后 `/dev/root 146G` 已用 `138G`，只剩 `7.4G`（95%）。
+     已修（清理预装工具链 27G + 回收 `.repo` 18G），修后构建前可用 47 GB。
+  2. 磁盘修好后暴露第二层：**内存**。`ci-live` 快照显示工作集 ≈ **14.4 GB RAM + 8.1 GB swap
+     ≈ 22.5 GB**，8 GB swap 被吃到 99.5% 后 VM 抖动，被基础设施以 shutdown 信号收工。
+     zram 在这台 runner 上没能启用，不要赌。
+  ⇒ 正解是照抄唯一出过片的
+  [MEIZU21-AERA_Recovery](https://github.com/FengFaQ/MEIZU21-AERA_Recovery)（`dist` 分支
+  有 run 27 的 `recovery.img.gz` 57 MB）：**16 GB 磁盘 swap + `SOONG_UI_JOB_LIMIT=3` +
+  `mka -j3` + 绝不管道给 tail + 用它的设备树（本仓库那份缺 `aera_m2461.mk`/`prebuilt/`，
+  `BoardConfig.mk` 只有一半）**。
+- **01 内核链已修复并验证通过**：run `47949287356` 五个 job 全绿，四变体全部产出
+  `Image-*` / `System.map-*` / AnyKernel3 zip；新断言实测打印
+  `OK KSU 内建归档 = out/drivers/kernelsu/built-in.a (4254 bytes)` +
+  `OK System.map 中 KSU 实体符号 344 个`（sukisu）。
