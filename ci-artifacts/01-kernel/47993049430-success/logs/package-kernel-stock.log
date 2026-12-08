@@ -1,0 +1,4 @@
+[package-kernel.sh] 复用本地 AnyKernel3: /home/runner/work/meizu21-kernel/meizu21-kernel/ak3-master
+[package-kernel.sh] 打包 /home/runner/work/meizu21-kernel/meizu21-kernel/dist/meizu21-M2461-stock-d7cae2b3-AnyKernel3.zip
+[package-kernel.sh] 完成：/home/runner/work/meizu21-kernel/meizu21-kernel/dist/meizu21-M2461-stock-d7cae2b3-AnyKernel3.zip
+f0d3eb0e91c2e676d0b33f28a99e64ce1ba4724b30e356f2e74702faeab98748  meizu21-M2461-stock-d7cae2b3-AnyKernel3.zip

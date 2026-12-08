@@ -1,0 +1,11 @@
+repo=FengFaQ/meizu21-kernel
+commit=d7cae2b3c70f1946954d042b54383ff38c832624
+run=https://github.com/FengFaQ/meizu21-kernel/actions/runs/47993049430
+date=2026-12-08T05:45:00Z
+variant=stock
+ksu_repo=none
+ksu_commit=none
+ksu_cert_asset=none
+ksu_cert_size2=none
+image_sha256=26cfa29ea3e57617d667415c563a492aace1a8e9bc91b3ae0226e52d409da7a6
+image_bytes=34101760
