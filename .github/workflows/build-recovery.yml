@@ -118,8 +118,10 @@ jobs:
       # runner 原生 / 盘本来就够（清完预装工具链约 112 G），直接在上面构树。
       - name: 计算构件名
         id: names
+        # 注意：这一步必须排在 checkout 之前也没问题 —— 只用平台注入的
+        # GITHUB_SHA，不去问 git（此时工作区还是空的，rev-parse 会失败）。
         run: |
-          echo "short_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
 
       - name: 释放 runner 预装工具链占用的磁盘
@@ -561,6 +563,43 @@ jobs:
             fastboot flash recovery_a recovery.img
             fastboot flash recovery_b recovery.img
             ```
+
+      # recovery.img 是 100 MiB，超过 ci-publish.sh 的单文件上限，
+      # 所以单独推一个 dist 分支（照参考工程的做法：gzip -9 后 57 MB，
+      # 免 token 也能 raw 取，且不会因 artifact 过期而消失）。
+      - name: 发布到 dist 分支
+        if: ${{ success() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          IMG="$GITHUB_WORKSPACE/artefacts/recovery.img"
+          if [ ! -f "$IMG" ]; then echo "::warning::没有 recovery.img，跳过 dist 发布"; exit 0; fi
+          mkdir -p /tmp/distpush
+          gzip -9 -c "$IMG" > /tmp/distpush/recovery.img.gz
+          sz=$(stat -c%s /tmp/distpush/recovery.img.gz)
+          echo "recovery.img.gz = $sz bytes"
+          ( cd "$GITHUB_WORKSPACE/artefacts" && sha256sum recovery.img | awk '{print $1}' ) > /tmp/distpush/recovery.img.sha256
+          {
+            echo "run=${{ github.run_number }}"
+            echo "sha=${{ github.sha }}"
+            echo "size=$(stat -c%s "$IMG")"
+            echo "gz_size=$sz"
+            echo "device=meizu21/m2461"
+            echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "note=recovery.img.gz - decompress with gunzip to obtain recovery.img"
+          } > /tmp/distpush/config.txt
+          cd /tmp/distpush
+          git init -q -b dist
+          git config user.name "AERA CI"
+          git config user.email "ci@users.noreply.github.com"
+          git add -A
+          git commit -q -m "recovery run ${{ github.run_number }} (${GITHUB_SHA::7})"
+          if [ "$sz" -ge 100000000 ]; then
+            echo "::warning::gz 超过 100 MB（GitHub 单 blob 上限），不推 dist"
+            exit 0
+          fi
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" dist:dist
+          echo "已推送 dist 分支"
 
       # 无 token 也能取产物：ci-artifacts 分支上的文件可以直接 raw 读。
       - name: 发布到 ci-artifacts 分支
