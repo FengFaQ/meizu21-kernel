@@ -292,52 +292,104 @@ jobs:
 
       # 托管 runner 资源防护。
       #
-      # 纠错记录：这里原先的注释把历史失败（run 47586563549 / 47592950196，
-      # 「The hosted runner lost communication with the server」）归因为
-      # 「ubuntu-22.04 只有 2 核 / 7 GB，OOM killer 杀掉进程」。实测证伪：
-      #   - 同一次 run 日志 :725 `nproc` → 4
-      #   - :723 `Mem: 15Gi`，available 14Gi
-      #   - ci-live 快照 04-live/47612275804/snap-053507.txt 同样显示
-      #     Mem available 14734 MB
-      # 内存完全够用。真正的瓶颈在磁盘：repo sync 后 /dev/root 146G 已用 138G，
-      # 只剩 7.4G（95%），soong 才 bootstrap 到 130/131 就被外部 shutdown 信号
-      # 打断（:1108-1117）。所以：
-      #   1) 磁盘腾挪放在 sync 之前（见「释放 runner 预装工具链占用的磁盘」）；
-      #   2) swap 仍然保留，但判据从「有没有 /swapfile」改成「总量够不够」——
-      #      runner 镜像自带 3G /swapfile 会让原来的 `grep -q '/swapfile'`
-      #      永远短路，8G swap 从未被创建过；
-      #   3) 补 swap 前先看磁盘余量：磁盘本来就是瓶颈，绝不能为救内存先撑爆磁盘。
-      #      （实测 runner 自带 3G swap，Mem available 14G，内存并非瓶颈；
-      #      这里补到 8G 只是兜底，不指望它解决任何已知失败。）
-      - name: 配置 swap（总量补到 8G）
+      # 失败史逐代排除（每一代都是被上一代掩盖的真因）：
+      #   1) run 47583201696：`Invalid lunch combo: twrp_m2461-eng` —— 两段式
+      #      lunch 已被 Android 13+ 移除，自适应 lunch 已修。
+      #   2) run 47586563549 / 47592950196 / 47612275804：注释曾归因为
+      #      「ubuntu-22.04 只有 2 核 / 7 GB，OOM killer 杀进程」。实测证伪
+      #      （nproc=4、Mem 15Gi、available 14Gi），可见的瓶颈当时确实是磁盘：
+      #      repo sync 后 /dev/root 146G 已用 138G，只剩 7.4G（95%）。
+      #   3) run 47949287430（本轮）：磁盘已彻底解决 —— sync 前清掉 27G 预装
+      #      工具链、sync 后再回收 .repo 对象库 18G，构建前仍有 47G 可用
+      #      （原为 7.4G）。但仍在 soong bootstrap 收尾处被 SIGTERM。
+      #      ci-live 三份快照给出决定性数据（04-live/47949287430/）：
+      #        00:15:31  Mem available 14751 / Swap 8192 用 14
+      #        00:19:34  Mem available  1445 / Swap 8192 用 6195
+      #        00:24:39  Mem available  1009 / Swap 8192 用 8149
+      #      即工作集 ≈ 14.4G(RAM) + 8.1G(swap) ≈ 22.5G，把 16G RAM 与 8G 磁盘
+      #      swap 全部吃满，之后 14 分钟纯抖动，VM 失去响应被基础设施收工。
+      #      峰值来自 soong_build 解析整棵树自身的堆，不是并行编译进程。
+      #
+      # 对策：用 **zram**（压缩内存块设备）承载 swap，而不是继续堆磁盘 swap。
+      #   根分区只剩几十 G，磁盘 swap 既要占空间、页访问又是毫秒级；一旦打满
+      #   就连续抖动，把 VM 拖到不响应（这正是「收到 shutdown signal」的成因）。
+      #   zram 的页访问是内存速度，zstd 典型 3:1，16G 的 zram 只需 ~5.5G 物理
+      #   内存即可容纳 16G 换出页 —— 等效把可用内存从 16G 抬到 ~26G，且不占磁盘。
+      #   按实测 22.5G 峰值反算：换出 16G 到 zram（占 5.5G RAM），常驻 6.5G，
+      #   合计 12G < 16G，留出了余量（原来的 8G 磁盘 swap 只能换出 8G，
+      #   常驻仍需 14.5G，刚好把 RAM 挤满后开始连续抖动）。
+      #   磁盘 swap 只在 zram 不可用时才补到 8G 当主力；zram 正常时保留镜像自带
+      #   的 3G 做溢出即可，省下的 5G 让给 out/（构建前可用 47G → 52G）。
+      - name: 内存扩展（zram 主用 + 磁盘 swap 兜底）
         run: |
           set -e
-          echo "== 配置前内存 =="
+          echo "== 配置前 =="
           free -h
           echo "nproc=$(nproc)"
           swapon --show || true
 
-          cur_mb=$(free -m | awk '/^Swap:/ {print $2}')
-          echo "当前 swap 总量: ${cur_mb} MB"
-          want_mb=8192
-          if [ "${cur_mb:-0}" -lt "$want_mb" ]; then
-            add_mb=$(( want_mb - cur_mb ))
-            echo "补充 ${add_mb} MB swap 到 /swapfile2"
+          # ---- 1) zram：压缩内存 swap（主力）----
+          zram_ok=0
+          sudo modprobe zstd 2>/dev/null || true
+          if sudo modprobe zram 2>/dev/null || [ -e /dev/zram0 ]; then
+            # 复用前先复位：镜像里可能已有 zram 设备在用，直接 --find 会 "device in use"
+            for d in /dev/zram*; do
+              [ -e "$d" ] || continue
+              sudo swapoff "$d" 2>/dev/null || true
+              sudo zramctl --reset "$d" 2>/dev/null || true
+            done
+            # zstd 压缩率最好（约 3:1）；util-linux < 2.36 不支持 --algorithm，
+            # 或者内核没编 zstd 时退回 lz4（约 2:1），再不行就放弃 zram。
+            for algo in zstd lz4; do
+              if zdev=$(sudo zramctl --find --size 16G --algorithm "$algo" 2>/dev/null); then
+                if sudo mkswap "$zdev" >/dev/null 2>&1 &&
+                   sudo swapon --priority 100 "$zdev" 2>/dev/null; then
+                  zram_ok=1
+                  echo "zram 已启用：$zdev 16G $algo priority=100"
+                  break
+                fi
+                sudo zramctl --reset "$zdev" 2>/dev/null || true
+              fi
+            done
+          fi
+          if [ "$zram_ok" -ne 1 ]; then
+            echo "::warning::zram 不可用，本次退回纯磁盘 swap"
+          fi
+
+          # zram 场景的标准内核调参：尽早换出到压缩设备、减小单次 I/O 粒度。
+          # 失败一律忽略（老内核可能没有这些接口），不影响构建。
+          echo 100 | sudo tee /proc/sys/vm/swappiness  >/dev/null 2>&1 || true
+          echo 0   | sudo tee /proc/sys/vm/page-cluster >/dev/null 2>&1 || true
+
+          # ---- 2) 磁盘 swap：zram 可用时只兜底 3G，不可用时补到 8G ----
+          # 只统计**非 zram** 设备：free -m 的 Swap 总量已含 zram，不能直接拿来比。
+          disk_swap_mb=$(swapon --show=NAME,SIZE --noheadings --bytes 2>/dev/null \
+            | awk '$1 !~ /zram/ {s += $2} END {printf "%d", s / 1048576}')
+          echo "当前磁盘 swap: ${disk_swap_mb:-0} MB"
+          # 镜像自带 3G /swapfile，实测 free -m 报 3071 MB（少 1 MB 是取整），
+          # 阈值取 3000 避免为 1 MB 的差额去建一个 1 MB 的 swapfile。
+          want_mb=3000
+          [ "$zram_ok" -eq 1 ] || want_mb=8192
+          if [ "${disk_swap_mb:-0}" -lt "$want_mb" ]; then
+            add_mb=$(( want_mb - disk_swap_mb ))
+            echo "补充 ${add_mb} MB 磁盘 swap 到 /swapfile2"
             echo "== 补 swap 前磁盘 =="
             df -h /
             # 先确认磁盘真有余量再加，避免「为救内存先撑爆磁盘」
             avail_mb=$(df -Pm / | awk 'NR==2 {print $4}')
             if [ "${avail_mb:-0}" -lt $(( add_mb + 8192 )) ]; then
-              echo "::warning::磁盘仅剩 ${avail_mb} MB，跳过补 swap（本就不该在这里抢磁盘）"
+              echo "::warning::磁盘仅剩 ${avail_mb} MB，跳过补磁盘 swap"
             else
+              sudo swapoff /swapfile2 2>/dev/null || true
+              rm -f /swapfile2 2>/dev/null || true
               sudo fallocate -l "${add_mb}M" /swapfile2 \
                 || sudo dd if=/dev/zero of=/swapfile2 bs=1M count="$add_mb" status=none
               sudo chmod 600 /swapfile2
-              sudo mkswap /swapfile2
+              sudo mkswap /swapfile2 >/dev/null
               sudo swapon /swapfile2
             fi
           else
-            echo "swap 总量已达 ${cur_mb} MB，无需补充"
+            echo "磁盘 swap 已达 ${disk_swap_mb} MB，无需补充"
           fi
           echo "== 配置后磁盘 =="
           df -h /
