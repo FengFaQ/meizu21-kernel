@@ -1,0 +1,7 @@
+run=16
+sha=d7cae2b3c70f1946954d042b54383ff38c832624
+size=104857600
+gz_size=57437649
+device=meizu21/m2461
+built=2026-12-08T06:54:19Z
+note=recovery.img.gz - decompress with gunzip to obtain recovery.img
