@@ -55,3 +55,23 @@ fastboot flash recovery_b recovery.img
   `Image-*` / `System.map-*` / AnyKernel3 zip；新断言实测打印
   `OK KSU 内建归档 = out/drivers/kernelsu/built-in.a (4254 bytes)` +
   `OK System.map 中 KSU 实体符号 344 个`（sukisu）。
+
+## 两条链的最终 run（判据基线）
+
+| 工作流 | run | 提交 | 时长 | 结论 |
+| --- | --- | --- | --- | --- |
+| 01 · 内核编译（AK3，多 SU 变体） | `47949287356` | `29d8eb18` | 约 40 分 | success（5 job 全绿） |
+| 04 · AERA/TWRP Recovery 编译 | `47964822391` | `f84dc676` | **134 分**（构建 90 分 51 秒） | success（24 step 全绿） |
+
+参照：参考工程 `MEIZU21-AERA_Recovery` 的成功档位是 124–125 分钟，134 分钟在正常范围。
+
+## 后续观察点
+
+1. 两条链现在都是**单次成功**，还没有「连续两次绿」的证据；下一次 `main` 推送若改动
+   `kernel/src/**` 或 `device/meizu/m2461/**` 会自动重跑，届时看是否复现。
+2. 04 链 `cancel-in-progress: true`，若同一分支连续推送会取消前一跑 —— 想拿到产物时
+   不要连推。
+3. 构建在 15.6 GB RAM 的边界上（`logs/build.log` L0003/L0007 明确警告「minimum required
+   is around 16GB」）。`-j3` 是安全点，**不要为了赶时间改回 `-j4`/`-j$(nproc)`**。
+4. `dist` 分支的 `recovery.img.gz` 是 gzip 换来的体积（100 MiB → 57 MB），因为
+   `ci-publish.sh` 有 50 MB 单文件上限；刷机前必须 `gunzip`。
