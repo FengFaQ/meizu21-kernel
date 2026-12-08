@@ -1,0 +1,11 @@
+repo=FengFaQ/meizu21-kernel
+commit=29d8eb187b0e8e1812c8c7871eba9dcfc417b478
+run=https://github.com/FengFaQ/meizu21-kernel/actions/runs/47949287356
+date=2026-12-08T00:25:37Z
+variant=finasu
+ksu_repo=LyraVoid/FinaSU
+ksu_commit=0383600a527a0b37c07d64de2bc0419172d5b576
+ksu_cert_asset=FinaSU_v1.8.3_33245-release.apk
+ksu_cert_size2=0x02cc
+image_sha256=1200f59b587c43f2d79a5a63f1252a7a906901def5042e3183d7714b9d4e7796
+image_bytes=34429440
