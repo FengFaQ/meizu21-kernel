@@ -1,0 +1,11 @@
+repo=FengFaQ/meizu21-kernel
+commit=d7cae2b3c70f1946954d042b54383ff38c832624
+run=https://github.com/FengFaQ/meizu21-kernel/actions/runs/47993049430
+date=2026-12-08T05:37:48Z
+variant=sukisu
+ksu_repo=SukiSU-Nova/SukiSU-Nova
+ksu_commit=1439545f12bffe0263690ba862139b70ee5f20cf
+ksu_cert_asset=none
+ksu_cert_size2=none
+image_sha256=7a858d15a054733416f9f975855464c8e6000974b7192b54d83c45f076b43374
+image_bytes=34494976
