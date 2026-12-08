@@ -1,0 +1,11 @@
+repo=FengFaQ/meizu21-kernel
+commit=29d8eb187b0e8e1812c8c7871eba9dcfc417b478
+run=https://github.com/FengFaQ/meizu21-kernel/actions/runs/47949287356
+date=2026-12-08T00:13:21Z
+variant=bakasu
+ksu_repo=Baka-SU/BakaSU
+ksu_commit=8b98ae9133db451b18069e162fd888742f7d2dd3
+ksu_cert_asset=none
+ksu_cert_size2=none
+image_sha256=fb1bac6a7be28bbcbadf3c34b3c41bd564fe50db0b67a55f5d0f9016b4c5b8d2
+image_bytes=34363904

@@ -1,0 +1,6 @@
+workflow: 01-kernel-bakasu
+run_id: 47949287356
+conclusion: success
+sha: 29d8eb187b0e8e1812c8c7871eba9dcfc417b478
+time: 2026-12-08T00:13:27Z
+files: 12
